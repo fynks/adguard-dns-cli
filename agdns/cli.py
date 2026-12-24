@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import sys
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -35,14 +36,11 @@ def _client(args: argparse.Namespace) -> AdGuardDNSClient:
             "  Set one with:  agdns config set-key <API_KEY>\n"
             f"  Or export {config.ENV_API_KEY}=<API_KEY>."
         )
-    client = AdGuardDNSClient(
+    return AdGuardDNSClient(
         api_key=api_key,
         api_url=config.get_api_url(),
         account_id=getattr(args, "account_id", None),
     )
-    # Stashed so main() can release the pooled connection on any exit path.
-    setattr(args, "_client", client)
-    return client
 
 
 def _time_range(args: argparse.Namespace) -> tuple[int, int]:
@@ -123,23 +121,21 @@ class _Accumulator:
 
     def __init__(self) -> None:
         self.total = 0
-        self.by_status: dict[str, int] = {}
-        self.by_category: dict[str, int] = {}
-        self.by_domain: dict[str, int] = {}
+        self.by_status: Counter[str] = Counter()
+        self.by_category: Counter[str] = Counter()
+        self.by_domain: Counter[str] = Counter()
 
     def add(self, item: QueryLogItem) -> None:
         self.total += 1
-        status = item.filtering_status or "UNKNOWN"
-        category = item.category_type or "UNKNOWN"
-        self.by_status[status] = self.by_status.get(status, 0) + 1
-        self.by_category[category] = self.by_category.get(category, 0) + 1
-        self.by_domain[item.domain] = self.by_domain.get(item.domain, 0) + 1
+        self.by_status[item.filtering_status or "UNKNOWN"] += 1
+        self.by_category[item.category_type or "UNKNOWN"] += 1
+        self.by_domain[item.domain] += 1
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "total": self.total,
-            "by_status": dict(sorted(self.by_status.items(), key=lambda kv: -kv[1])),
-            "by_category": dict(sorted(self.by_category.items(), key=lambda kv: -kv[1])),
+            "by_status": dict(self.by_status.most_common()),
+            "by_category": dict(self.by_category.most_common()),
             "by_domain": dict(
                 sorted(self.by_domain.items(), key=lambda kv: (-kv[1], kv[0]))
             ),
@@ -150,26 +146,24 @@ class _Accumulator:
 
 
 def cmd_config(args: argparse.Namespace) -> int:
-    if args.config_action == "set-key":
-        if not args.value:
-            raise SystemExit("Usage: agdns config set-key <API_KEY>")
-        config.set_api_key(args.value)
-        print(f"API key saved to {config.config_file()}")
-        return 0
+    match args.config_action:
+        case "set-key":
+            if not args.value:
+                raise SystemExit("Usage: agdns config set-key <API_KEY>")
+            config.set_api_key(args.value)
+            print(f"API key saved to {config.config_file()}")
+            return 0
+        case "set-url":
+            if not args.value:
+                raise SystemExit("Usage: agdns config set-url <API_URL>")
+            config.set_api_url(args.value)
+            print(f"API URL set to {config.get_api_url()}")
+            return 0
+        case "clear-key":
+            config.clear_api_key()
+            print("API key removed.")
+            return 0
 
-    if args.config_action == "set-url":
-        if not args.value:
-            raise SystemExit("Usage: agdns config set-url <API_URL>")
-        config.set_api_url(args.value)
-        print(f"API URL set to {config.get_api_url()}")
-        return 0
-
-    if args.config_action == "clear-key":
-        config.clear_api_key()
-        print("API key removed.")
-        return 0
-
-    # show
     api_key = config.get_api_key()
     data = {
         "config_file": str(config.config_file()),
@@ -191,9 +185,8 @@ def cmd_config(args: argparse.Namespace) -> int:
 
 
 def cmd_devices(args: argparse.Namespace) -> int:
-    client = _client(args)
-    devices = client.list_devices(search=args.search)
-    client.close()
+    with _client(args) as client:
+        devices = client.list_devices(search=args.search)
     if args.format == "json":
         _print_json([d.raw for d in devices], sys.stdout)
         return 0
@@ -207,43 +200,65 @@ def cmd_devices(args: argparse.Namespace) -> int:
 
 
 def cmd_blocked(args: argparse.Namespace) -> int:
-    client = _client(args)
-    time_from, time_to = _time_range(args)
-    device_ids, devices_info = _resolve_devices(client, args.device)
+    with _client(args) as client:
+        time_from, time_to = _time_range(args)
+        device_ids, devices_info = _resolve_devices(client, args.device)
 
-    statuses = args.status if args.status else list(BLOCKED_STATUSES)
-    records = client.iter_query_log(
-        time_from_millis=time_from,
-        time_to_millis=time_to,
-        devices=device_ids,
-        statuses=statuses,
-        search=args.search,
-        limit=args.page_size,
-        max_items=args.max_records,
-    )
+        statuses = args.status if args.status else list(BLOCKED_STATUSES)
+        records = client.iter_query_log(
+            time_from_millis=time_from,
+            time_to_millis=time_to,
+            devices=device_ids,
+            statuses=statuses,
+            search=args.search,
+            limit=args.page_size,
+            max_items=args.max_records,
+        )
 
-    acc = _Accumulator()
-    items: list[QueryLogItem] = []
-    for item in records:
-        acc.add(item)
-        items.append(item)
-    client.close()
+        acc = _Accumulator()
+        if args.format == "json":
+            out = sys.stdout
+            out.write("{\n")
+            out.write(
+                "  \"devices\": "
+                + json.dumps(
+                    [
+                        {"id": d.id, "name": d.name, "device_type": d.device_type}
+                        for d in devices_info
+                    ],
+                    ensure_ascii=False,
+                )
+                + ",\n"
+            )
+            out.write(f'  "time_from_millis": {time_from},\n')
+            out.write(f'  "time_to_millis": {time_to},\n')
+            out.write(
+                "  \"statuses\": " + json.dumps(statuses, ensure_ascii=False) + ",\n"
+            )
+            out.write('  "items": [')
+            first = True
+            for item in records:
+                acc.add(item)
+                if first:
+                    out.write("\n    ")
+                    first = False
+                else:
+                    out.write(",\n    ")
+                json.dump(item.raw, out, ensure_ascii=False)
+            out.write("\n  ],\n" if not first else "],\n")
+            out.write(f'  "count": {acc.total}')
+            if args.summary:
+                out.write(
+                    ",\n  \"summary\": "
+                    + json.dumps(acc.as_dict(), ensure_ascii=False)
+                )
+            out.write("\n}\n")
+            return 0
 
-    if args.format == "json":
-        payload: Any = {
-            "devices": [
-                {"id": d.id, "name": d.name, "device_type": d.device_type} for d in devices_info
-            ],
-            "time_from_millis": time_from,
-            "time_to_millis": time_to,
-            "statuses": statuses,
-            "count": acc.total,
-            "items": [item.raw for item in items],
-        }
-        if args.summary:
-            payload["summary"] = acc.as_dict()
-        _print_json(payload, sys.stdout)
-        return 0
+        items: list[QueryLogItem] = []
+        for item in records:
+            acc.add(item)
+            items.append(item)
 
     # Table
     device_label = ", ".join(d.name for d in devices_info)
@@ -270,7 +285,11 @@ def _resolve_devices(client: AdGuardDNSClient, names: list[str]) -> tuple[list[s
     """Resolve device names/IDs to unique IDs plus their Device records."""
     device_ids: list[str] = []
     devices_info: list[Device] = []
+    seen_names: set[str] = set()
     for name in names:
+        if name in seen_names:
+            continue
+        seen_names.add(name)
         device = client.resolve_device(name)
         devices_info.append(device)
         if device.id not in device_ids:
@@ -284,23 +303,18 @@ def cmd_blocklist(args: argparse.Namespace) -> int:
     Uses the aggregated domain statistics endpoint, so the output stays tiny
     compared to a full query-log pull: one domain per line, nothing else.
     """
-    client = _client(args)
-    time_from, time_to = _time_range(args)
-    device_ids, _ = _resolve_devices(client, args.device)
+    with _client(args) as client:
+        time_from, time_to = _time_range(args)
+        device_ids, _ = _resolve_devices(client, args.device)
 
-    domains = (
-        stat.domain
         for stat in client.iter_domain_stats(
             time_from_millis=time_from,
             time_to_millis=time_to,
             devices=device_ids,
             limit=args.page_size,
-        )
-        if stat.blocked > 0
-    )
-    for domain in domains:
-        sys.stdout.write(f"{domain}\n")
-    client.close()
+        ):
+            if stat.blocked > 0:
+                sys.stdout.write(f"{stat.domain}\n")
     return 0
 
 
@@ -409,11 +423,6 @@ def main(argv: Iterable[str] | None = None) -> int:
         return 1
     except KeyboardInterrupt:  # pragma: no cover
         return 130
-    finally:
-        # Release the pooled keep-alive connection.
-        client = getattr(args, "_client", None)
-        if client is not None:
-            client.close()
 
 
 if __name__ == "__main__":  # pragma: no cover

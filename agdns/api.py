@@ -15,7 +15,7 @@ import urllib.error
 import urllib.parse
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Self
 
 DEFAULT_TIMEOUT = 60.0
 DEFAULT_PAGE_LIMIT = 1000
@@ -38,7 +38,7 @@ class ApiError(RuntimeError):
         self.body = body
 
 
-@dataclass
+@dataclass(slots=True)
 class Device:
     """A device known to the AdGuard DNS account."""
 
@@ -59,7 +59,7 @@ class Device:
         )
 
 
-@dataclass
+@dataclass(slots=True)
 class QueryLogItem:
     """A single query log entry."""
 
@@ -103,7 +103,7 @@ class QueryLogItem:
         )
 
 
-@dataclass
+@dataclass(slots=True)
 class DomainStats:
     """Aggregated query statistics for one domain."""
 
@@ -244,11 +244,20 @@ class AdGuardDNSClient:
         self.account_id = account_id
         self._transport = _Transport(self.api_url, timeout)
         self._devices_cache: list[Device] | None = None
+        self._request_headers = {
+            "Authorization": f"ApiKey {self.api_key}",
+            "Accept": "application/json",
+            "Accept-Encoding": "gzip",
+            "Connection": "keep-alive",
+            "User-Agent": "agdns-cli/1.0",
+        }
+        if self.account_id is not None:
+            self._request_headers["X-Account-Id"] = str(self.account_id)
 
     def close(self) -> None:
         self._transport.close()
 
-    def __enter__(self) -> "AdGuardDNSClient":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *exc) -> None:
@@ -257,30 +266,13 @@ class AdGuardDNSClient:
     # -- plumbing ---------------------------------------------------------
 
     def _headers(self) -> dict[str, str]:
-        headers = {
-            "Authorization": f"ApiKey {self.api_key}",
-            "Accept": "application/json",
-            "Accept-Encoding": "gzip",
-            "Connection": "keep-alive",
-            "User-Agent": "agdns-cli/1.0",
-        }
-        if self.account_id is not None:
-            headers["X-Account-Id"] = str(self.account_id)
-        return headers
+        return self._request_headers
 
     def _request(self, path: str, params: JsonObject | None = None) -> Any:
         if params:
             # ``None`` values are skipped, lists are repeated (Go style).
-            pairs: list[tuple[str, str]] = []
-            for key, value in params.items():
-                if value is None:
-                    continue
-                if isinstance(value, (list, tuple, set)):
-                    for item in value:
-                        pairs.append((key, str(item)))
-                else:
-                    pairs.append((key, str(value)))
-            query = urllib.parse.urlencode(pairs)
+            filtered = {k: v for k, v in params.items() if v is not None}
+            query = urllib.parse.urlencode(filtered, doseq=True)
             if query:
                 path = f"{path}?{query}"
 
@@ -298,7 +290,7 @@ class AdGuardDNSClient:
             if status == 200:
                 if not raw:
                     return None
-                return json.loads(raw.decode("utf-8"))
+                return json.loads(raw)
 
             body = raw.decode("utf-8", errors="replace")
             if status in (401, 403):

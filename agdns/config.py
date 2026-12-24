@@ -7,6 +7,7 @@ restrictive permissions (0600 for the file, 0700 for the directory).
 import json
 import os
 import stat
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -34,16 +35,27 @@ def config_file() -> Path:
     return config_dir() / "config.json"
 
 
+_read_cache: dict[Path, tuple[int, int, dict[str, Any]]] = {}
+
+
 def _read() -> dict[str, Any]:
     path = config_file()
-    if not path.exists():
+    try:
+        st = path.stat()
+    except OSError:
         return {}
+    cached = _read_cache.get(path)
+    if cached and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+        return dict(cached[2])
     try:
         with path.open("r", encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, json.JSONDecodeError):
         return {}
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        return {}
+    _read_cache[path] = (st.st_mtime_ns, st.st_size, dict(data))
+    return dict(data)
 
 
 def _write(data: dict[str, Any]) -> None:
@@ -55,12 +67,17 @@ def _write(data: dict[str, Any]) -> None:
         pass
 
     path = config_file()
-    tmp = path.with_suffix(".tmp")
-    with tmp.open("w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, sort_keys=True)
-        f.write("\n")
-    os.chmod(tmp, stat.S_IRUSR | stat.S_IWUSR)
-    tmp.replace(path)
+    fd, tmp_name = tempfile.mkstemp(prefix=".config-", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, sort_keys=True)
+            f.write("\n")
+        os.chmod(tmp_name, stat.S_IRUSR | stat.S_IWUSR)
+        os.replace(tmp_name, path)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+    _read_cache.pop(path, None)
 
 
 def get_api_key() -> str | None:
