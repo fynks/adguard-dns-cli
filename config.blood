@@ -53,7 +53,7 @@ pub fn load() -> Config needs { std.sys.Env, std.sys.Fs } fails { AppError, std.
     try {
         std.json.decode<Config>(text)?
     } catch {
-        std.json.Bad { .. } => Config {}
+        std.json.Bad { .. } => fail AppError.Usage { message: "$path is not valid JSON. Fix or delete it; it was not changed." }
     }
 }
 

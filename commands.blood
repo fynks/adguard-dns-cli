@@ -119,6 +119,7 @@ pub fn cmd_config(action: ConfigAction) needs { std.sys.Env, std.sys.Fs, std.sys
         },
         .SetUrl { value } => {
             let url = strip_slashes(value.trim())
+            if !url.starts_with("https://") { fail AppError.Usage { message: "The API URL must start with https:// (plain http is refused)." } }
             save(Config { api_key: load()?.api_key, api_url: url.clone() })?
             line("API URL set to $url")?
         },
@@ -194,7 +195,14 @@ pub fn cmd_login(verify: bool, account: str) needs { http.Client, std.sys.Clock,
 pub fn cmd_devices(search: str, format: Format, account: str) needs { http.Client, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { AppError, std.Malformed, std.sys.IoError } {
     let devices = list_devices(connect(account)?, search)?
     match format {
-        .Json => line(std.json.encode<Vec<Device>>(devices))?,
+        .Json => {
+            let body = "["
+            for i in 0..devices.len() {
+                if i > 0 { body = "$body, " }
+                body = "$body${std.json.Value.encode(devices[i].raw.clone())}"
+            }
+            line("$body]")?
+        },
         .Text => {
             if devices.len() == 0 {
                 line("No devices found.")?
@@ -252,6 +260,7 @@ priv struct Totals {
     pub total: u64,
     pub categories: Map<str, u64>,
     pub domains: Map<str, u64>,
+    pub statuses: Map<str, u64>,
 }
 
 /// Count one query-log entry.
@@ -262,6 +271,9 @@ priv fn tally(mut t: Totals, item: QueryLogItem) {
     t.categories.insert(category, c + 1)
     let n = t.domains.lookup(item.domain.clone()) ?? 0
     t.domains.insert(item.domain.clone(), n + 1)
+    let status = if item.filtering_info.filtering_status.len() > 0 { item.filtering_info.filtering_status.clone() } else { "UNKNOWN" }
+    let s = t.statuses.lookup(status.clone()) ?? 0
+    t.statuses.insert(status, s + 1)
 }
 
 /// The `n` most frequent entries of `m`, most frequent first; ties sort by name.
@@ -376,7 +388,7 @@ pub fn cmd_blocked(q: BlockedQuery, account: str, now_ms: i64) needs { http.Clie
     let urls: str = ""
     let unique: u64 = 0
     let seen_urls = Set.new<str>()
-    let totals = Totals { total: 0, categories: Map.new<str, u64>(), domains: Map.new<str, u64>() }
+    let totals = Totals { total: 0, categories: Map.new<str, u64>(), domains: Map.new<str, u64>(), statuses: Map.new<str, u64>() }
     let limit = page_limit(q.page_size, q.max_records)
     let cursor: Option<str> = .None
     let seen = Set.new<str>()
@@ -409,7 +421,7 @@ pub fn cmd_blocked(q: BlockedQuery, account: str, now_ms: i64) needs { http.Clie
                 }
             } else if json {
                 let sep = if totals.total == 1 { "\n    " } else { ",\n    " }
-                std.sys.Stdio.write_out("${sep}${std.json.encode<QueryLogItem>(item)}")?
+                std.sys.Stdio.write_out("${sep}${std.json.Value.encode(item.raw.clone())}")?
             } else {
                 items.push(item)
             }
@@ -429,7 +441,7 @@ pub fn cmd_blocked(q: BlockedQuery, account: str, now_ms: i64) needs { http.Clie
     if json {
         let closing = if totals.total > 0 { "\n  ]" } else { "]" }
         let summary = if q.summary {
-            ",\n  \"summary\": {\"total\": ${totals.total}, \"by_category\": ${pairs_json(top(totals.categories, totals.categories.len()).view_of())}, \"by_domain\": ${pairs_json(top(totals.domains, totals.domains.len()).view_of())}}"
+            ",\n  \"summary\": {\"total\": ${totals.total}, \"by_category\": ${pairs_json(top(totals.categories, totals.categories.len()).view_of())}, \"by_domain\": ${pairs_json(top(totals.domains, totals.domains.len()).view_of())}, \"by_status\": ${pairs_json(top(totals.statuses, totals.statuses.len()).view_of())}}"
         } else { "" }
         line("$closing,")?
         line("  \"count\": ${totals.total}$summary")?
@@ -505,8 +517,8 @@ test "top orders by count, then name" {
 
 test "devices match by ID, then exact name, then case-insensitive name" {
     let devices: Vec<Device> = [
-        Device { id: "dev1", name: "Phone", dns_server_id: "", device_type: "" },
-        Device { id: "dev2", name: "phone", dns_server_id: "", device_type: "" },
+        Device { id: "dev1", name: "Phone", dns_server_id: "", device_type: "", raw: .Null },
+        Device { id: "dev2", name: "phone", dns_server_id: "", device_type: "", raw: .Null },
     ]
     assert match_devices(devices.view_of(), "dev1").len() == 1
     assert match_devices(devices.view_of(), "Phone").len() == 1

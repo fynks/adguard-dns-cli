@@ -12,6 +12,10 @@ inputs:
     description: anveld-dev/bandage release tag.
     required: false
     default: "v0.3.0"
+  install-node:
+    description: Whether to install Node 26 (only needed for repository tooling).
+    required: false
+    default: "true"
   install-blood:
     description: Whether to install Blood.
     required: false
@@ -28,6 +32,7 @@ runs:
   using: composite
   steps:
     - name: Set up Node 26 (repository tooling)
+      if: inputs.install-node == 'true'
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: "26"
@@ -42,6 +47,12 @@ runs:
         fi
         clang --version | head -1
         ld.lld --version
+        # Blood needs Clang 16 or newer: fail here, not later in the compiler.
+        major="$(clang --version | sed -n 's/.*version \([0-9]*\).*/\1/p' | head -1)"
+        if [ -z "$major" ] || [ "$major" -lt 16 ]; then
+          echo "::error::Blood needs Clang 16 or newer; found '${major:-unknown}'."
+          exit 1
+        fi
 
     - name: Restore the Blood toolchain cache
       id: toolchain-cache
@@ -96,9 +107,11 @@ runs:
         BANDAGE_VERSION: ${{ inputs.bandage-version }}
       run: |
         gh release download "$BANDAGE_VERSION" --repo anveld-dev/bandage \
-          --pattern 'bandage-linux-x86_64.tar.gz' --pattern 'SHA256SUMS' --dir "$RUNNER_TEMP/bandage"
+          --pattern 'bandage-linux-x86_64.tar.gz' --dir "$RUNNER_TEMP/bandage"
         cd "$RUNNER_TEMP/bandage"
-        grep ' bandage-linux-x86_64.tar.gz$' SHA256SUMS | sha256sum -c -
+        # Pinned digest of the v0.3.0 tarball (GitHub's release asset digest). A release-side change fails here.
+        expected="4636d90674c002607208c80a74270d73a7b91409bac55cf9865ee30db2a3e6b3"
+        echo "$expected  bandage-linux-x86_64.tar.gz" | sha256sum -c -
         tar -xzf bandage-linux-x86_64.tar.gz
         sudo install -m 0755 bandage /usr/local/bin/bandage
         bandage --version

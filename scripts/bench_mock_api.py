@@ -4,6 +4,7 @@
 Serves TLS 1.3 only (the Blood client refuses anything else) with a generated, deterministic query log:
 100,000 entries over five devices: about 20,000 per device, of which about 40% are blocked.
 Responses are built once and cached, so the mock's own cost stays out of the client timings.
+Responses are never compressed: the Blood client does not request gzip, and both clients must move the same bytes.
 
 The time filters are accepted and ignored: every generated entry is inside the requested range.
 
@@ -168,7 +169,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, b'{"message":"not found"}', False)
             return
         status, body = result
-        self._send(status, body, "gzip" in (self.headers.get("Accept-Encoding") or ""))
+        self._send(status, body, False)
 
 
 def main() -> None:

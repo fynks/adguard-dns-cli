@@ -24,13 +24,13 @@ pub struct Api {
     pub account: str,
 }
 
-/// A device on the account.
-@derive(std.Json)
+/// A device on the account. `raw` is the API object as received, so JSON output keeps every field.
 pub struct Device {
     pub id: str,
     pub name: str,
     pub dns_server_id: str,
     pub device_type: str,
+    pub raw: std.json.Value,
 }
 
 /// Filtering details of one query-log entry.
@@ -42,14 +42,14 @@ pub struct FilteringInfo {
     pub blocked_service_id: str,
 }
 
-/// One query-log entry.
-@derive(std.Json)
+/// One query-log entry. `raw` is the API object as received, so JSON output keeps every field.
 pub struct QueryLogItem {
     pub time_millis: i64,
     pub domain: str,
     pub device_id: str,
     pub category_type: str,
     pub filtering_info: FilteringInfo,
+    pub raw: std.json.Value,
 }
 
 /// Query totals for one domain.
@@ -117,12 +117,13 @@ pub fn device_of(v: std.json.Value) -> Device {
         name: text_of(v, "name"),
         dns_server_id: text_of(v, "dns_server_id"),
         device_type: text_of(v, "device_type"),
+        raw: v.clone(),
     }
 }
 
 /// A query-log entry from its JSON object.
 pub fn query_item_of(v: std.json.Value) -> QueryLogItem {
-    let info = member(v, "filtering_info")
+    let info = member(v.clone(), "filtering_info")
     QueryLogItem {
         time_millis: int_of(v, "time_millis"),
         domain: text_of(v, "domain"),
@@ -134,6 +135,7 @@ pub fn query_item_of(v: std.json.Value) -> QueryLogItem {
             filtering_category_id: text_of(info, "filtering_category_id"),
             blocked_service_id: text_of(info, "blocked_service_id"),
         },
+        raw: v.clone(),
     }
 }
 
@@ -166,6 +168,7 @@ pub fn page_after(style: CursorStyle, page: std.json.Value) -> Option<str> {
                         return non_empty(text_of(pages[i].clone(), "page_cursor"))
                     }
                 }
+                return .None
             }
             non_empty(text_of(pages[pages.len() - 1].clone(), "page_cursor"))
         },
@@ -283,6 +286,11 @@ pub fn fetch_json(api: Api, path: str, params: Vec<(str, str)>) -> std.json.Valu
 test "a query-log page follows the page after the current one" {
     let page = std.json.decode_value_bytes("{\"pages\":[{\"page_number\":1,\"page_cursor\":\"c1\",\"current\":true},{\"page_number\":2,\"page_cursor\":\"c2\",\"current\":false}]}", std.json.MAX_VALUE_DEPTH)?
     assert (page_after(.Pages, page) ?? "") == "c2"
+}
+
+test "the last page has no next cursor" {
+    let page = std.json.decode_value_bytes("{\"pages\":[{\"page_number\":1,\"page_cursor\":\"c1\"},{\"page_number\":2,\"page_cursor\":\"c2\",\"current\":true}]}", std.json.MAX_VALUE_DEPTH)?
+    assert page_after(.Pages, page) is .None
 }
 
 test "without a current page the last cursor is followed" {

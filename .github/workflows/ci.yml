@@ -82,6 +82,7 @@ jobs:
         uses: ./.github/actions/setup-toolchain
         with:
           install-blood: "false"
+          install-node: "false"
           install-bandage: "true"
 
       - name: Run bandage

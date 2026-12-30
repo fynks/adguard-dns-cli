@@ -152,9 +152,10 @@ priv fn set_option(mut o: Options, name: str, value: str) fails { AppError } {
         o.statuses.push(status_of(value) ?? fail AppError.Args { message: "Unknown status '$value'." })
     } else if name == "--max-records" {
         o.max_records = std.num.parse_i64(value.trim()) ?? fail AppError.Args { message: "--max-records needs a whole number." }
+        if o.max_records < 1 { fail AppError.Args { message: "--max-records must be 1 or more." } }
     } else if name == "--page-size" {
         let n = std.num.parse_i64(value.trim()) ?? fail AppError.Args { message: "--page-size needs a whole number." }
-        if n < 1 { fail AppError.Args { message: "--page-size must be 1 or more." } }
+        if n < 1 || n > 1000 { fail AppError.Args { message: "--page-size must be between 1 and 1000." } }
         o.page_size = n.to_u64()
     } else if name == "--account-id" {
         o.account = value.clone()
@@ -292,4 +293,11 @@ test "table is accepted as the blocked format" {
         },
         .Help | .Version | .Login { .. } | .Config { .. } | .Devices { .. } | .Blocklist { .. } => assert false,
     }
+}
+
+test "page size is capped at 1000 and max records must be positive" {
+    assert (try parse_args(["blocked", "x", "--page-size", "5000"])) is .Err(_)
+    assert (try parse_args(["blocked", "x", "--page-size", "1000"])) is .Ok(_)
+    assert (try parse_args(["blocked", "x", "--max-records", "-1"])) is .Err(_)
+    assert (try parse_args(["blocked", "x", "--max-records", "1"])) is .Ok(_)
 }

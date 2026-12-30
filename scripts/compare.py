@@ -35,13 +35,13 @@ API = [
     ("devices", ["devices"]),
     ("blocked \"My Phone\" --days 30 (about 8,000 blocked entries)", ["blocked", "My Phone", "--days", "30"]),
     ("blocked --summary --format json", ["blocked", "My Phone", "--days", "30", "--summary", "--format", "json"]),
-    ("blocked --url-only", ["blocked", "My Phone", "--days", "30", "--url-only"]),
     ("blocklist \"My Phone\" --days 30 (about 7,300 domains)", ["blocklist", "My Phone", "--days", "30"]),
 ]
 
 
 def measure(argv, env, runs, cwd=ROOT):
-    """Time `runs` launches. Returns medians, p95, the last output and exit code."""
+    """Time `runs` launches after one untimed warm-up. Returns medians, p95, the last output and exit code."""
+    subprocess.run(argv, cwd=cwd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     times, rss = [], []
     last_out, last_rc = b"", 0
     for _ in range(runs):
@@ -118,7 +118,7 @@ def api_section(py, bench, api_url, runs, config_dir, env):
             raise SystemExit(f"preflight failed for {label}: exit {check.returncode}\n{check.stdout}{check.stderr}")
 
     lines = ["", "## API path (local HTTPS mock, TLS 1.3)", "",
-             f"Mock: 100,000 generated log entries over five devices. Runs per command: {runs}. "
+             f"Mock: 100,000 generated log entries over five devices, identity-encoded for both clients. Runs per command: {runs}. "
              "Blood runs the benchmark build (same source, transport policy allows the loopback address).", ""]
     lines += TABLE_HEADER
     for label, args in API:
