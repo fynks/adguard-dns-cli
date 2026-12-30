@@ -1,7 +1,5 @@
-node --version
-blood --version
-blood test 2>&1 | tail -40
-echo ---
-blood lint 2>&1 | tail -15
-echo ---
-ls -la
+blood pkg lock 2>&1
+echo "lock bytes: $(wc -c < package.lock)"
+base64 -w0 package.lock
+echo
+echo END
