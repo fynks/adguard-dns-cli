@@ -52,8 +52,10 @@ jobs:
           blood --version
           blood --version | grep -F "$BLOOD_VERSION"
 
-      - name: Fetch packages
-        run: blood pkg fetch
+      - name: Lock and fetch packages
+        run: |
+          blood pkg lock
+          blood pkg fetch
 
       - name: Check
         run: blood check

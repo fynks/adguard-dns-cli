@@ -368,7 +368,7 @@ priv fn pairs_json(pairs: [(str, u64)]) -> str {
 }
 
 /// `blocked` command: stream the query log for the devices, then print a table or JSON.
-pub fn cmd_blocked(cli: Cli, api: ApiClient, now_ms: i64) needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { AppError, http.ClientError, std.Malformed, std.sys.IoError, std.json.Bad } {
+pub fn cmd_blocked(cli: Cli, api: ApiClient, now_ms: i64) needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { AppError, http.ClientError, std.Malformed, std.sys.IoError } {
     let (from, to) = time_range(cli, now_ms)?
     let devices = list_devices(api, "")?
     let (ids, infos) = resolve_devices(devices, cli.positional)?

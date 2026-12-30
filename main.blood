@@ -2,7 +2,7 @@
 namespace agdns
 
 /// Run the command named by `argv`.
-fn dispatch(argv: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, http.Client } fails { AppError, http.ClientError, std.Malformed, std.sys.IoError, std.json.Bad } {
+fn dispatch(argv: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, http.Client } fails { AppError, http.ClientError, std.Malformed, std.sys.IoError } {
     let cli = parse(argv)?
     if cli.command == "config" {
         cmd_config(cli)?
