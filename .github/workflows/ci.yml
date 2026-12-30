@@ -15,13 +15,13 @@ concurrency:
 env:
   # Blood release pinned in package.blood (toolchain: "0.0.27").
   BLOOD_VERSION: "0.0.27"
-  # bandage v0.3.0: Blood static analyser (dead code, unused deps, cycles, duplication, complexity).
+  # bandage v0.3.0: Blood static analyser.
   BANDAGE_VERSION: "v0.3.0"
 
 jobs:
   build:
     name: Check, test and build (linux-x86_64)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
       - name: Check out the repository
@@ -33,6 +33,7 @@ jobs:
         uses: ./.github/actions/setup-toolchain
         with:
           install-bandage: "false"
+          cache-key: ${{ hashFiles('package.blood', 'package.lock', '**/*.blood') }}
 
       - name: Fetch packages (package.lock must already match)
         run: |
@@ -69,7 +70,7 @@ jobs:
 
   analyse:
     name: bandage audit (Blood static analysis)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Check out the repository
@@ -77,18 +78,75 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download bandage ${{ env.BANDAGE_VERSION }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download "$BANDAGE_VERSION" --repo anveld-dev/bandage \
-            --pattern 'bandage-linux-x86_64.tar.gz' --pattern 'SHA256SUMS' --dir "$RUNNER_TEMP/bandage"
-          cd "$RUNNER_TEMP/bandage"
-          grep ' bandage-linux-x86_64.tar.gz$' SHA256SUMS | sha256sum -c -
-          tar -xzf bandage-linux-x86_64.tar.gz
-          sudo install -m 0755 bandage /usr/local/bin/bandage
+      - name: Set up bandage
+        uses: ./.github/actions/setup-toolchain
+        with:
+          install-blood: "false"
+          install-bandage: "true"
 
       - name: Run bandage
         run: |
           bandage --version
           bandage --format github --fail-on warn
+
+  arch-package:
+    name: Arch Linux package (PKGBUILD builds and installs)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install build tools and a build user
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git clang lld namcap
+          useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
+
+      - name: Stage the source archive where makepkg looks for it
+        run: |
+          mkdir -p /srcdest
+          git -c safe.directory='*' archive --format=tar.gz --prefix=adguard-dns-cli-2.0.0/ \
+            -o /srcdest/agdns-cli-2.0.0.tar.gz HEAD
+          chown -R builder:builder /srcdest
+
+      - name: Build the package with makepkg
+        run: |
+          cp -r packaging/arch /home/builder/pkg
+          chown -R builder:builder /home/builder/pkg
+          su builder -c 'cd /home/builder/pkg && SRCDEST=/srcdest PKGDEST=/home/builder/out makepkg --noconfirm --syncdeps --cleanbuild --skippgpcheck'
+
+      - name: Lint the PKGBUILD and the package
+        run: |
+          su builder -c 'cd /home/builder/pkg && namcap PKGBUILD' || true
+          su builder -c 'namcap /home/builder/out/*.pkg.tar.zst' || true
+
+      - name: Install the package and run it
+        run: |
+          pacman -U --noconfirm /home/builder/out/agdns-cli-*.pkg.tar.zst
+          agdns --help >/dev/null 2>&1 || true
+          AGDNS_CONFIG_DIR=/tmp/agdns-arch agdns config show
+          AGDNS_CONFIG_DIR=/tmp/agdns-arch agdns config show --format json
+
+  workflows:
+    name: Audit workflows (zizmor)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install zizmor 1.34.0 (PyPI)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zizmor-env"
+          "$RUNNER_TEMP/zizmor-env/bin/pip" install --quiet zizmor==1.34.0
+          "$RUNNER_TEMP/zizmor-env/bin/zizmor" --version
+
+      - name: Audit the workflows and composite actions
+        run: "$RUNNER_TEMP/zizmor-env/bin/zizmor --offline --min-severity medium .github/workflows .github/actions"

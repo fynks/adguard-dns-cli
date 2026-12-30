@@ -177,4 +177,22 @@ blood build --release -o agdns
 ```
 
 The same commands, with the pinned toolchain and the `bandage` analyser, run in `.github/workflows/ci.yml`.
+
+### Login
+
+```sh
+agdns login              # prompts for the API key (typing is hidden), checks it, and saves it
+printf '%s\n' "$KEY" | agdns login   # or pipe the key in
+agdns login --no-verify  # save without a test request
+```
+
+### Transport security
+
+Requests use HTTPS with TLS 1.3 only: Blood's `tls` package does not offer older protocol versions.
+The TLS layer (`tls.Unaudited`) is pre-alpha and has not been audited, so review that before relying on it.
+
+### Arch Linux
+
+`packaging/arch/PKGBUILD` builds the binary with the pinned Blood release and installs it as `/usr/bin/agdns`.
+CI builds and installs the package in an Arch Linux container.
 The commands and options match the Python CLI above.

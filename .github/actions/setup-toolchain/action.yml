@@ -1,5 +1,8 @@
 name: Set up the Blood toolchain
-description: Installs Node 26, clang and lld, the pinned Blood release (checked against its version), and optionally bandage (SHA-256 verified).
+description: >-
+  Installs Node 26, the pinned Blood release (cached in ~/.blood, version-checked), Blood's build and
+  package cache (cached in ~/.cache/blood), and optionally bandage (SHA-256 verified).
+  clang and lld come with ubuntu-26.04; they are installed only when they are missing.
 inputs:
   blood-version:
     description: Blood release, without the leading v.
@@ -9,10 +12,18 @@ inputs:
     description: anveld-dev/bandage release tag.
     required: false
     default: "v0.3.0"
+  install-blood:
+    description: Whether to install Blood.
+    required: false
+    default: "true"
   install-bandage:
     description: Whether to install bandage.
     required: false
     default: "true"
+  cache-key:
+    description: Hash of the sources and lock file; keys the Blood build cache.
+    required: false
+    default: "none"
 runs:
   using: composite
   steps:
@@ -21,15 +32,27 @@ runs:
       with:
         node-version: "26"
 
-    - name: Install clang and lld (Blood needs Clang 16+)
+    - name: Ensure clang and lld (Blood needs Clang 16+)
+      if: inputs.install-blood == 'true'
       shell: bash
       run: |
-        sudo apt-get update -q
-        sudo apt-get install -yq --no-install-recommends clang lld
-        clang --version
+        if ! command -v clang >/dev/null 2>&1 || ! command -v ld.lld >/dev/null 2>&1; then
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends clang lld
+        fi
+        clang --version | head -1
         ld.lld --version
 
+    - name: Restore the Blood toolchain cache
+      id: toolchain-cache
+      if: inputs.install-blood == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.blood
+        key: blood-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ inputs.blood-version }}
+
     - name: Install Blood ${{ inputs.blood-version }}
+      if: inputs.install-blood == 'true' && steps.toolchain-cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         BLOOD_VERSION: ${{ inputs.blood-version }}
@@ -37,17 +60,27 @@ runs:
         curl -fsSL --retry 3 -o "$RUNNER_TEMP/blood-install.sh" \
           "https://raw.githubusercontent.com/anomalyco/blood/v${BLOOD_VERSION}/tools/install/install.sh"
         sh "$RUNNER_TEMP/blood-install.sh"
-        echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
-    - name: Check the Blood version
+    - name: Put Blood on PATH and check its version
+      if: inputs.install-blood == 'true'
       shell: bash
       env:
         BLOOD_VERSION: ${{ inputs.blood-version }}
       run: |
+        echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
         "$HOME/.blood/bin/blood" --version
         "$HOME/.blood/bin/blood" --version | grep -F "$BLOOD_VERSION"
 
-    - name: Install bandage
+    - name: Restore the Blood build and package cache
+      if: inputs.install-blood == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/blood
+        key: blood-build-${{ runner.os }}-${{ inputs.blood-version }}-${{ inputs.cache-key }}
+        restore-keys: |
+          blood-build-${{ runner.os }}-${{ inputs.blood-version }}-
+
+    - name: Install bandage ${{ inputs.bandage-version }}
       if: inputs.install-bandage == 'true'
       shell: bash
       env:
