@@ -146,7 +146,7 @@ priv fn set_option(mut o: Options, name: str, value: str) fails { AppError } {
         if n < 1 { fail AppError.Usage { message: "--page-size must be 1 or more." } }
         o.page_size = n.to_u64()
     } else if name == "--account-id" {
-        o.account = value
+        o.account = value.clone()
     } else {
         fail AppError.Usage { message: "Unknown option '$name'.\n$USAGE" }
     }
@@ -154,7 +154,7 @@ priv fn set_option(mut o: Options, name: str, value: str) fails { AppError } {
 
 /// `value` as an optional: empty text is absent.
 priv fn present(value: str) -> Option<str> {
-    if value.len() == 0 { .None } else { .Some(value) }
+    if value.len() == 0 { .None } else { .Some(value.clone()) }
 }
 
 /// Parse the command line (without the program name). Options may come before or after the command.
@@ -209,7 +209,7 @@ pub fn parse_args(argv: [str]) -> Invocation fails { AppError } {
 /// The device names after a command; at least one is required.
 priv fn targets(rest: Vec<str>) -> Vec<str> fails { AppError } {
     if rest.len() == 0 { fail AppError.Usage { message: "Name at least one device." } }
-    rest
+    rest.clone()
 }
 
 /// `config` action and value.
@@ -226,7 +226,7 @@ priv fn config_action(rest: Vec<str>, format: Format) -> ConfigAction fails { Ap
     } else if action == "clear-key" {
         ConfigAction.ClearKey
     } else if action == "show" {
-        ConfigAction.Show { format: format }
+        ConfigAction.Show { format: format.clone() }
     } else {
         fail AppError.Usage { message: "Usage: agdns config set-key|set-url|clear-key|show" }
     }

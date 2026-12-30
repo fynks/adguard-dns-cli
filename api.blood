@@ -170,7 +170,7 @@ pub fn page_after(style: CursorStyle, page: std.json.Value) -> Option<str> {
 
 /// `.Some(text)` unless `text` is empty.
 priv fn non_empty(text: str) -> Option<str> {
-    if text.len() == 0 { .None } else { .Some(text) }
+    if text.len() == 0 { .None } else { .Some(text.clone()) }
 }
 
 /// `base` followed by the query string for `params`, with values percent-encoded.
@@ -278,12 +278,12 @@ pub fn fetch_json(api: Api, path: str, params: Vec<(str, str)>) -> std.json.Valu
 
 test "a query-log page follows the page after the current one" {
     let page = std.json.decode_value_bytes("{\"pages\":[{\"page_number\":1,\"page_cursor\":\"c1\",\"current\":true},{\"page_number\":2,\"page_cursor\":\"c2\",\"current\":false}]}", std.json.MAX_VALUE_DEPTH)?
-    assert page_after(.Pages, page)? == "c2"
+    assert (page_after(.Pages, page) ?? "") == "c2"
 }
 
 test "without a current page the last cursor is followed" {
     let page = std.json.decode_value_bytes("{\"pages\":[{\"page_number\":1,\"page_cursor\":\"c1\"},{\"page_number\":2,\"page_cursor\":\"c2\"}]}", std.json.MAX_VALUE_DEPTH)?
-    assert page_after(.Pages, page)? == "c2"
+    assert (page_after(.Pages, page) ?? "") == "c2"
 }
 
 test "null and missing members read as empty values" {

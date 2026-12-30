@@ -33,7 +33,7 @@ priv fn connect(account: str) -> Api needs { std.sys.Env, std.sys.Fs } fails { A
     if key.len() == 0 {
         fail AppError.Usage { message: "No API key found.\n  Set one with:  agdns config set-key <API_KEY>\n  Or export AGDNS_API_KEY=<API_KEY>." }
     }
-    Api { base: api_url()?, key: key, account: account }
+    Api { base: api_url()?, key: key, account: account.clone() }
 }
 
 /// Every device on the account (filtered by `search`), following the navigation cursors.
@@ -56,10 +56,10 @@ pub fn list_devices(api: Api, search: str) -> Vec<Device> needs { http.Client, s
 
 /// `found` if its cursor has not been seen before, otherwise `.None` (ends the walk).
 priv fn advance(mut seen: Set<str>, found: Option<str>) -> Option<str> {
-    match found {
-        .Some(c) => if seen.insert(c.clone()) { .Some(c) } else { .None },
-        .None => .None,
+    if found is .Some(c) {
+        if seen.insert(c.clone()) { return .Some(c.clone()) }
     }
+    .None
 }
 
 /// The devices whose ID equals `name`, or failing that whose name equals it exactly,
