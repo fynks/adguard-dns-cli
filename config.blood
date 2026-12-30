@@ -1,0 +1,94 @@
+/// Local configuration: the API key and URL, stored as JSON with a 0600 file mode and a 0700 directory.
+namespace agdns
+
+/// The default AdGuard DNS API base URL.
+pub const DEFAULT_API_URL: str = "https://api.adguard-dns.io"
+
+/// Settings kept in `config.json`.
+@derive(std.Json)
+pub struct Config {
+    pub api_key: str = "",
+    pub api_url: str = "",
+}
+
+/// Read an environment variable, or the empty string when it is unset.
+priv fn env_or_empty(name: str) -> str needs { std.sys.Env } {
+    let .Some(value) = std.sys.Env.var(name) else { return "" }
+    value
+}
+
+/// The directory holding the config file: `$AGDNS_CONFIG_DIR`, then `$XDG_CONFIG_HOME/agdns-cli`,
+/// then `~/.config/agdns-cli`.
+pub fn config_dir() -> str needs { std.sys.Env } fails { AppError } {
+    let dir = env_or_empty("AGDNS_CONFIG_DIR")
+    if dir.len() > 0 { return dir }
+    let xdg = env_or_empty("XDG_CONFIG_HOME")
+    if xdg.len() > 0 { return std.path.join(xdg, "agdns-cli") }
+    let home = env_or_empty("HOME")
+    if home.len() == 0 {
+        fail AppError.Usage { message: "Cannot find a config directory: set AGDNS_CONFIG_DIR or HOME." }
+    }
+    std.path.join(home, ".config/agdns-cli")
+}
+
+/// `s` without trailing slashes.
+pub fn strip_slashes(s: str) -> str {
+    let out: str = s.clone()
+    while out.len() > 0 && out.ends_with("/") {
+        out = out[0..out.len() - 1].clone()
+    }
+    out
+}
+
+/// Path of `config.json`.
+pub fn config_file() -> str needs { std.sys.Env } fails { AppError } {
+    std.path.join(config_dir()?, "config.json")
+}
+
+/// Load the stored settings. A missing file means defaults. An unreadable or invalid file is an error.
+pub fn load() -> Config needs { std.sys.Env, std.sys.Fs } fails { AppError, std.sys.IoError, std.Malformed } {
+    let path = config_file()?
+    if !std.sys.Fs.exists(path)? { return Config {} }
+    let text = std.sys.Fs.read_text(path)?
+    try {
+        std.json.decode<Config>(text)?
+    } catch {
+        std.json.Bad { .. } => fail AppError.Usage { message: "$path is not valid JSON. Fix or delete it; it was not changed." }
+    }
+}
+
+/// Write the settings atomically, creating the directory privately when it is missing.
+pub fn save(cfg: Config) needs { std.sys.Env, std.sys.Fs } fails { AppError, std.sys.IoError } {
+    let dir = config_dir()?
+    if !std.sys.Fs.exists(dir)? {
+        std.sys.Fs.make_dir_all(std.path.parent(dir) ?? dir)?
+        std.sys.Fs.create_dir_mode(dir, 448)?
+    }
+    let path = std.path.join(dir, "config.json")
+    let text = std.json.encode<Config>(cfg)
+    let bytes: [u8] = text
+    let file = std.sys.AtomicFile.create(path, 384)?
+    try {
+        std.sys.AtomicFile.write_all(file, bytes)?
+    } catch {
+        e => {
+            std.sys.AtomicFile.abort(move file)
+            fail e
+        },
+    }
+    std.sys.AtomicFile.commit(move file)?
+}
+
+/// The effective API key: `$AGDNS_API_KEY` first, then the config file. Empty means none.
+pub fn api_key() -> str needs { std.sys.Env, std.sys.Fs } fails { AppError, std.sys.IoError, std.Malformed } {
+    let from_env = env_or_empty("AGDNS_API_KEY").trim()
+    if from_env.len() > 0 { return from_env }
+    load()?.api_key.trim()
+}
+
+/// The effective API base URL, without a trailing slash.
+pub fn api_url() -> str needs { std.sys.Env, std.sys.Fs } fails { AppError, std.sys.IoError, std.Malformed } {
+    let stored = load()?.api_url.trim()
+    if stored.len() > 0 { return strip_slashes(stored) }
+    DEFAULT_API_URL
+}

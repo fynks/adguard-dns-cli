@@ -1,0 +1,174 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Blood release pinned in package.blood (toolchain: "0.0.27").
+  BLOOD_VERSION: "0.0.27"
+  # bandage v0.3.0: Blood static analyser.
+  BANDAGE_VERSION: "v0.3.0"
+
+jobs:
+  build:
+    name: Check, test and build (linux-x86_64)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the Blood toolchain
+        uses: ./.github/actions/setup-toolchain
+        with:
+          install-bandage: "false"
+          cache-key: ${{ hashFiles('package.blood', 'package.lock', '**/*.blood') }}
+
+      - name: Check the version strings agree
+        run: scripts/check-version.sh
+
+      - name: Fetch packages (package.lock must already match)
+        run: |
+          scripts/ci-run.sh blood pkg fetch
+          git diff --exit-code -- package.lock
+
+      - name: Check
+        run: scripts/ci-run.sh blood check
+
+      - name: Lint
+        run: scripts/ci-run.sh blood lint
+
+      - name: Test
+        run: scripts/ci-run.sh scripts/check-tests.sh
+
+      - name: Build (release)
+        run: |
+          mkdir -p bin
+          scripts/ci-run.sh blood build --release --lto thin --opt 3 -o bin/agdns
+          file bin/agdns
+          ls -l bin/agdns
+
+      - name: Smoke test
+        run: scripts/smoke.sh bin/agdns
+
+      - name: Upload the binary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agdns-linux-x86_64
+          path: bin/agdns
+          if-no-files-found: error
+
+  analyse:
+    name: bandage audit (Blood static analysis)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up bandage
+        uses: ./.github/actions/setup-toolchain
+        with:
+          install-blood: "false"
+          install-node: "false"
+          install-bandage: "true"
+
+      - name: Run bandage
+        run: |
+          bandage --version
+          bandage --format github --fail-on warn
+
+  arch-package:
+    name: Arch Linux package (build and upload)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    container:
+      # archlinux:latest as of 2026-12-30. Update the digest when the image is refreshed; it is part of the cache keys.
+      image: archlinux@sha256:2ae190ae22928877ca9c8c3b6f4843db3462597fea2c376958402e05715f731c
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The package is a pure function of these inputs, so an unchanged tree reuses the built package.
+      - name: Restore the package built from unchanged inputs
+        id: package
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /home/builder/out
+          key: arch-pkg-2ae190ae-${{ hashFiles('packaging/arch/PKGBUILD', 'package.blood', 'package.lock', '**/*.blood', 'README.md', 'LICENSE') }}
+
+      - name: Install the build tools (skipped when the package is cached)
+        if: steps.package.outputs.cache-hit != 'true'
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git clang lld
+          useradd -m builder
+
+      # Only Blood's compile cache: caching the 142 MB Blood download cost more to save and restore than it saved.
+      - name: Restore the Blood compile cache
+        if: steps.package.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /home/builder/.cache/blood
+          key: arch-blood-2ae190ae-${{ hashFiles('packaging/arch/PKGBUILD', 'package.blood', 'package.lock', '**/*.blood') }}
+          restore-keys: |
+            arch-blood-2ae190ae-
+
+      - name: Stage the source archive where makepkg looks for it
+        if: steps.package.outputs.cache-hit != 'true'
+        run: |
+          # Rewritten on every run, so a restored cache never supplies stale sources.
+          ver="$(sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD)"
+          mkdir -p /home/builder/srccache /home/builder/out
+          # The working tree of this checkout, packed under the same top directory a GitHub tag archive has.
+          tar -czf "/home/builder/srccache/agdns-cli-$ver.tar.gz" --exclude=./.git --exclude=./bin \
+            --transform "s,^\\.,adguard-dns-cli-$ver," -C "$GITHUB_WORKSPACE" .
+          chown -R builder:builder /home/builder
+
+      - name: Build the package with makepkg
+        if: steps.package.outputs.cache-hit != 'true'
+        run: |
+          cp -r packaging/arch /home/builder/pkg
+          chown -R builder:builder /home/builder/pkg
+          # --nodeps: the makedepends are installed above. --cleanbuild: never reuse an old source tree.
+          scripts/ci-run.sh su builder -c 'cd /home/builder/pkg && SRCDEST=/home/builder/srccache PKGDEST=/home/builder/out makepkg --noconfirm --nodeps --cleanbuild --skippgpcheck'
+
+      - name: Upload the Arch package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agdns-cli-arch-x86_64
+          path: /home/builder/out/*.pkg.tar.zst
+          if-no-files-found: error
+
+  workflows:
+    name: Audit workflows (zizmor)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install zizmor 1.34.0 (PyPI)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zizmor-env"
+          "$RUNNER_TEMP/zizmor-env/bin/pip" install --quiet zizmor==1.34.0
+          "$RUNNER_TEMP/zizmor-env/bin/zizmor" --version
+
+      - name: Audit the workflows and composite actions
+        run: scripts/ci-run.sh "$RUNNER_TEMP/zizmor-env/bin/zizmor" --offline --min-severity medium .github/workflows .github/actions

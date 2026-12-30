@@ -1,0 +1,16 @@
+/// agdns: command-line client for the AdGuard DNS API, written in Blood.
+Package {
+    name: "agdns"
+    version: "2.0.0"
+    entry: "agdns.main"
+    caps: [.Clock, .Env, .Fs, .Net, .Stdio, .Random, .Scheduler, .Process]
+    toolchain: "0.0.27"
+    deps: [
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "tls", source: .Blood, caps: [.Fs] }
+    ]
+    grants: [
+        Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
+        Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
+    ]
+}

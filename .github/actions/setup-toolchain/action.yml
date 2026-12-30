@@ -1,0 +1,117 @@
+name: Set up the Blood toolchain
+description: >-
+  Installs Node 26, the pinned Blood release (cached in ~/.blood, version-checked), Blood's build and
+  package cache (cached in ~/.cache/blood), and optionally bandage (SHA-256 verified).
+  clang and lld come with ubuntu-26.04; they are installed only when they are missing.
+inputs:
+  blood-version:
+    description: Blood release, without the leading v.
+    required: false
+    default: "0.0.27"
+  bandage-version:
+    description: anveld-dev/bandage release tag.
+    required: false
+    default: "v0.3.0"
+  install-node:
+    description: Whether to install Node 26 (only needed for repository tooling).
+    required: false
+    default: "true"
+  install-blood:
+    description: Whether to install Blood.
+    required: false
+    default: "true"
+  install-bandage:
+    description: Whether to install bandage.
+    required: false
+    default: "true"
+  cache-key:
+    description: Hash of the sources and lock file; keys the Blood build cache.
+    required: false
+    default: "none"
+runs:
+  using: composite
+  steps:
+    - name: Set up Node 26 (repository tooling)
+      if: inputs.install-node == 'true'
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: "26"
+
+    - name: Ensure clang and lld (Blood needs Clang 16+)
+      if: inputs.install-blood == 'true'
+      shell: bash
+      run: |
+        if ! command -v clang >/dev/null 2>&1 || ! command -v ld.lld >/dev/null 2>&1; then
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends clang lld
+        fi
+        clang --version | head -1
+        ld.lld --version
+        # Blood needs Clang 16 or newer: fail here, not later in the compiler.
+        major="$(clang --version | sed -n 's/.*version \([0-9]*\).*/\1/p' | head -1)"
+        if [ -z "$major" ] || [ "$major" -lt 16 ]; then
+          echo "::error::Blood needs Clang 16 or newer; found '${major:-unknown}'."
+          exit 1
+        fi
+
+    - name: Restore the Blood toolchain cache
+      id: toolchain-cache
+      if: inputs.install-blood == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.blood
+        key: blood-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ inputs.blood-version }}
+
+    - name: Install Blood ${{ inputs.blood-version }}
+      if: inputs.install-blood == 'true' && steps.toolchain-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        BLOOD_VERSION: ${{ inputs.blood-version }}
+      run: |
+        # Pinned to the installer that packaging/arch/PKGBUILD verifies. Bump both together.
+        expected="29e42b571c5a519500dd65a94a285d20ade25f9a953f78c935f139309b526251"
+        curl -fsSL --retry 3 -o "$RUNNER_TEMP/blood-install.sh" \
+          "https://raw.githubusercontent.com/anomalyco/blood/v${BLOOD_VERSION}/tools/install/install.sh"
+        echo "$expected  $RUNNER_TEMP/blood-install.sh" | sha256sum -c -
+        sh "$RUNNER_TEMP/blood-install.sh"
+
+    - name: Put Blood on PATH
+      if: inputs.install-blood == 'true'
+      shell: bash
+      # The path is the fixed directory the installer just created, not input.
+      run: echo "$HOME/.blood/bin" >> "$GITHUB_PATH"  # zizmor: ignore[github-env]
+
+    - name: Check the Blood version
+      if: inputs.install-blood == 'true'
+      shell: bash
+      env:
+        BLOOD_VERSION: ${{ inputs.blood-version }}
+      run: |
+        "$HOME/.blood/bin/blood" --version
+        "$HOME/.blood/bin/blood" --version | grep -F "$BLOOD_VERSION"
+
+    - name: Restore the Blood build and package cache
+      if: inputs.install-blood == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/blood
+        key: blood-build-${{ runner.os }}-${{ inputs.blood-version }}-${{ inputs.cache-key }}
+        restore-keys: |
+          blood-build-${{ runner.os }}-${{ inputs.blood-version }}-
+
+    - name: Install bandage ${{ inputs.bandage-version }}
+      if: inputs.install-bandage == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        BANDAGE_VERSION: ${{ inputs.bandage-version }}
+      run: |
+        gh release download "$BANDAGE_VERSION" --repo anveld-dev/bandage \
+          --pattern 'bandage-linux-x86_64.tar.gz' --dir "$RUNNER_TEMP/bandage"
+        cd "$RUNNER_TEMP/bandage"
+        # Pinned digest of the v0.3.0 tarball (GitHub's release asset digest). A release-side change fails here.
+        expected="4636d90674c002607208c80a74270d73a7b91409bac55cf9865ee30db2a3e6b3"
+        echo "$expected  bandage-linux-x86_64.tar.gz" | sha256sum -c -
+        tar -xzf bandage-linux-x86_64.tar.gz
+        sudo install -m 0755 bandage /usr/local/bin/bandage
+        bandage --version

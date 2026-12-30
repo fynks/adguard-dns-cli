@@ -1,0 +1,332 @@
+/// The AdGuard DNS API: authenticated GETs with retries, responses read as `std.json.Value`, and the
+/// cursor rules for the two paged shapes (query log `pages`, and `navigation.next` elsewhere).
+namespace agdns
+
+/// Attempts per request before giving up on a retryable failure.
+pub const MAX_ATTEMPTS: u64 = 3
+
+/// Longest back-off between attempts, in seconds.
+pub const MAX_BACKOFF_SECS: u64 = 8
+
+/// Errors the user sees. `Usage` and `Api` exit with code 1. `Args` exits with code 2.
+pub enum AppError {
+    /// A runtime problem, such as a missing API key. Exit code 1.
+    Usage { message: str },
+    /// A command-line problem. Exit code 2, with a hint to run `--help`.
+    Args { message: str },
+    Api { status: u64, message: str },
+}
+
+/// Where to call the API and as whom.
+pub struct Api {
+    pub base: str,
+    pub key: str,
+    pub account: str,
+}
+
+/// A device on the account. `raw` is the API object as received, so JSON output keeps every field.
+pub struct Device {
+    pub id: str,
+    pub name: str,
+    pub dns_server_id: str,
+    pub device_type: str,
+    pub raw: std.json.Value,
+}
+
+/// Filtering details of one query-log entry.
+@derive(std.Json)
+pub struct FilteringInfo {
+    pub filtering_status: str,
+    pub filter_rule: str,
+    pub filtering_category_id: str,
+    pub blocked_service_id: str,
+}
+
+/// One query-log entry. `raw` is the API object as received, so JSON output keeps every field.
+pub struct QueryLogItem {
+    pub time_millis: i64,
+    pub domain: str,
+    pub device_id: str,
+    pub category_type: str,
+    pub filtering_info: FilteringInfo,
+    pub raw: std.json.Value,
+}
+
+/// Query totals for one domain.
+pub struct DomainStat {
+    pub domain: str,
+    pub queries: i64,
+    pub blocked: i64,
+    pub companies: i64,
+}
+
+/// Which cursor a paged endpoint uses for its next page.
+@derive(Copy)
+pub enum CursorStyle {
+    /// `navigation.next.page_cursor` (devices, statistics).
+    Navigation,
+    /// The query log's `pages` list: the page after the one flagged `current`.
+    Pages,
+}
+
+/// The member `key` of `v`; a missing member, or a value that is not an object, reads as `null`.
+pub fn member(v: std.json.Value, key: str) -> std.json.Value {
+    try { v.get(key)? } catch { NotFound { .. } => .Null }
+}
+
+/// A string member, or "" when it is absent or not a string.
+pub fn text_of(v: std.json.Value, key: str) -> str {
+    match member(v, key) {
+        .Str { value } => value,
+        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "",
+    }
+}
+
+/// A whole-number member, or 0 when it is absent or not a number.
+pub fn int_of(v: std.json.Value, key: str) -> i64 {
+    match member(v, key) {
+        .Number { value } => std.num.parse_i64(value.text) ?? 0,
+        .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => 0,
+    }
+}
+
+/// A boolean member, or `false` when it is absent or not a boolean.
+pub fn bool_of(v: std.json.Value, key: str) -> bool {
+    match member(v, key) {
+        .Bool { value } => value,
+        .Null | .Number { .. } | .Str { .. } | .List { .. } | .Object { .. } => false,
+    }
+}
+
+/// The elements of a list member; none when it is absent or not a list.
+pub fn elements(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    match member(v, key) {
+        .List { items } => {
+            for i in 0..items.len() { out.push(items.get(i).clone()) }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => {},
+    }
+    out
+}
+
+/// A device from its JSON object.
+pub fn device_of(v: std.json.Value) -> Device {
+    Device {
+        id: text_of(v, "id"),
+        name: text_of(v, "name"),
+        dns_server_id: text_of(v, "dns_server_id"),
+        device_type: text_of(v, "device_type"),
+        raw: v.clone(),
+    }
+}
+
+/// A query-log entry from its JSON object.
+pub fn query_item_of(v: std.json.Value) -> QueryLogItem {
+    let info = member(v, "filtering_info")
+    QueryLogItem {
+        time_millis: int_of(v, "time_millis"),
+        domain: text_of(v, "domain"),
+        device_id: text_of(v, "device_id"),
+        category_type: text_of(v, "category_type"),
+        filtering_info: FilteringInfo {
+            filtering_status: text_of(info, "filtering_status"),
+            filter_rule: text_of(info, "filter_rule"),
+            filtering_category_id: text_of(info, "filtering_category_id"),
+            blocked_service_id: text_of(info, "blocked_service_id"),
+        },
+        raw: v.clone(),
+    }
+}
+
+/// A per-domain statistic from its JSON object.
+pub fn domain_stat_of(v: std.json.Value) -> DomainStat {
+    let value = member(v, "value")
+    DomainStat {
+        domain: text_of(v, "domain"),
+        queries: int_of(value, "queries"),
+        blocked: int_of(value, "blocked"),
+        companies: int_of(value, "companies"),
+    }
+}
+
+/// The cursor of the page after `page`, or `.None` when there is none. After the page flagged
+/// `current`, that is the next page number's cursor. Otherwise it is the last page's cursor.
+pub fn page_after(style: CursorStyle, page: std.json.Value) -> Option<str> {
+    match style {
+        .Navigation => non_empty(text_of(member(member(page, "navigation"), "next"), "page_cursor")),
+        .Pages => {
+            let pages = elements(page, "pages")
+            if pages.len() == 0 { return .None }
+            let current: i64 = -1
+            for i in 0..pages.len() {
+                if bool_of(pages[i].clone(), "current") { current = int_of(pages[i].clone(), "page_number") }
+            }
+            if current >= 0 {
+                for i in 0..pages.len() {
+                    if int_of(pages[i].clone(), "page_number") == current + 1 {
+                        return non_empty(text_of(pages[i].clone(), "page_cursor"))
+                    }
+                }
+                return .None
+            }
+            non_empty(text_of(pages[pages.len() - 1].clone(), "page_cursor"))
+        },
+    }
+}
+
+/// `.Some(text)` unless `text` is empty.
+pub fn non_empty(text: str) -> Option<str> {
+    if text.len() == 0 { .None } else { .Some(text.clone()) }
+}
+
+/// `base` followed by the query string for `params`, with values percent-encoded.
+pub fn with_query(base: str, params: Vec<(str, str)>) -> str fails { std.Malformed } {
+    let out: str = base.clone()
+    let sep: str = "?"
+    for i in 0..params.len() {
+        out.push(sep)
+        out.push(params[i].0.clone())
+        out.push("=")
+        out.push(percent_encode(params[i].1.clone())?)
+        sep = "&"
+    }
+    out
+}
+
+/// Percent-encode everything outside RFC 3986's unreserved set.
+pub fn percent_encode(s: str) -> str fails { std.Malformed } {
+    let hex: [u8] = "0123456789ABCDEF"
+    let out = std.bytes.Bytes.new()
+    let b: [u8] = s
+    for i in 0..b.len() {
+        let c: u8 = b[i]
+        let plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+            || c == '-' || c == '_' || c == '.' || c == '~'
+        if plain {
+            out.push_byte(c)
+        } else {
+            out.push_byte('%')
+            out.push_byte(hex[(c >> 4).to_u64()])
+            out.push_byte(hex[(c & 15).to_u64()])
+        }
+    }
+    out.to_str()?
+}
+
+/// The `Authorization`, `Accept`, `User-Agent` and optional `X-Account-Id` headers for `api`.
+priv fn request_options(api: Api) -> http.RequestOptions {
+    let headers: Vec<(str, str)> = [
+        ("Authorization", "ApiKey ${api.key}"),
+        ("Accept", "application/json"),
+        ("User-Agent", "agdns-cli/$VERSION"),
+    ]
+    if api.account.len() > 0 { headers.push(("X-Account-Id", api.account.clone())) }
+    http.RequestOptions { headers: headers }
+}
+
+/// What one attempt came back with.
+priv enum Attempt {
+    Done { value: std.json.Value },
+    Retry { wait: u64, message: str },
+    Fail { status: u64, message: str },
+}
+
+/// Back-off before attempt `attempt + 1`: 1, 2, 4, then capped at `MAX_BACKOFF_SECS`.
+priv fn backoff_secs(attempt: u64) -> u64 {
+    let delay: u64 = 1
+    for _ in 0..attempt { delay = delay * 2 }
+    if delay > MAX_BACKOFF_SECS { MAX_BACKOFF_SECS } else { delay }
+}
+
+/// The wait for a `Retry-After` value: a number of seconds, or an HTTP date. Capped at 60 seconds.
+/// Any other value falls back to the normal back-off.
+priv fn retry_after_secs(value: str, attempt: u64) -> u64 needs { std.sys.Clock } {
+    let parsed: Option<u64> = try std.num.parse_u64(value)
+    if parsed is .Some(secs) { return capped_wait(secs.to_i64()) }
+    if http_date_secs(value) is .Some(at) { return capped_wait(at - std.time.wall_ns() / 1000000000) }
+    backoff_secs(attempt)
+}
+
+/// `secs` limited to the range 0 to 60.
+priv fn capped_wait(secs: i64) -> u64 {
+    if secs < 0 { 0 } else if secs > 60 { 60 } else { secs.to_u64() }
+}
+
+/// One attempt at `url`, classified.
+priv fn attempt(api: Api, url: str, path: str, n: u64) -> Attempt needs { http.Client, std.sys.Clock } {
+    let resp = match try http.Client.get(url, request_options(api)) {
+        .Ok(r) => r,
+        .Err(_) => return Attempt.Retry { wait: backoff_secs(n), message: "Could not reach the AdGuard DNS API." },
+    }
+    let code = resp.status.to_u64()
+    if code == 429 || code >= 500 {
+        let wait = if resp.header("Retry-After") is .Some(value) { retry_after_secs(value.trim(), n) } else { backoff_secs(n) }
+        return Attempt.Retry { wait: wait, message: "API request failed ($code)." }
+    }
+    if code == 401 || code == 403 {
+        return Attempt.Fail { status: code, message: "Authentication failed: check your API key and account permissions." }
+    }
+    if code == 404 { return Attempt.Fail { status: code, message: "Endpoint not found: $path" } }
+    if code != 200 { return Attempt.Fail { status: code, message: "API request failed ($code)." } }
+    let body = try resp.json<std.json.Value>()
+    if body is .Ok(value) { return Attempt.Done { value: value } }
+    Attempt.Fail { status: code, message: "The API response could not be read." }
+}
+
+/// GET `path` with `params`, retrying connection errors, 429 and 5xx, and returning the JSON body.
+/// Other failures fail with `AppError.Api`.
+pub fn fetch_json(api: Api, path: str, params: Vec<(str, str)>) -> std.json.Value needs { http.Client, std.sys.Clock } fails { AppError, std.Malformed } {
+    let url = with_query("${api.base}$path", params)?
+    let last: str = "Could not reach the AdGuard DNS API."
+    let n: u64 = 0
+    while n < MAX_ATTEMPTS {
+        match attempt(api, url, path, n) {
+            .Done { value } => return value,
+            .Fail { status, message } => fail AppError.Api { status: status, message: message },
+            .Retry { wait, message } => {
+                last = message
+                n += 1
+                if n < MAX_ATTEMPTS { std.time.sleep(std.time.seconds(wait.to_i64())) }
+            },
+        }
+    }
+    fail AppError.Api { status: 0, message: last }
+}
+
+test "a query-log page follows the page after the current one" {
+    let page = std.json.decode_value_bytes("{\"pages\":[{\"page_number\":1,\"page_cursor\":\"c1\",\"current\":true},{\"page_number\":2,\"page_cursor\":\"c2\",\"current\":false}]}", std.json.MAX_VALUE_DEPTH)?
+    assert (page_after(.Pages, page) ?? "") == "c2"
+}
+
+test "the last page has no next cursor" {
+    let page = std.json.decode_value_bytes("{\"pages\":[{\"page_number\":1,\"page_cursor\":\"c1\"},{\"page_number\":2,\"page_cursor\":\"c2\",\"current\":true}]}", std.json.MAX_VALUE_DEPTH)?
+    assert page_after(.Pages, page) is .None
+}
+
+test "without a current page the last cursor is followed" {
+    let page = std.json.decode_value_bytes("{\"pages\":[{\"page_number\":1,\"page_cursor\":\"c1\"},{\"page_number\":2,\"page_cursor\":\"c2\"}]}", std.json.MAX_VALUE_DEPTH)?
+    assert (page_after(.Pages, page) ?? "") == "c2"
+}
+
+test "null and missing members read as empty values" {
+    let page = std.json.decode_value_bytes("{\"items\":[{\"id\":\"d1\",\"name\":null}],\"navigation\":null}", std.json.MAX_VALUE_DEPTH)?
+    let items = elements(page, "items")
+    assert items.len() == 1
+    let d = device_of(items[0].clone())
+    assert d.id == "d1"
+    assert d.name == ""
+    assert page_after(.Navigation, page) is .None
+}
+
+test "null filtering info and time read as empty values" {
+    let v = std.json.decode_value_bytes("{\"time_millis\":null,\"domain\":\"x.example\",\"filtering_info\":null}", std.json.MAX_VALUE_DEPTH)?
+    let item = query_item_of(v)
+    assert item.domain == "x.example"
+    assert item.time_millis == 0
+    assert item.filtering_info.filtering_status == ""
+}
+
+test "a percent-encoded query string" {
+    assert with_query("/x", [("q", "a b/c")])? == "/x?q=a%20b%2Fc"
+}

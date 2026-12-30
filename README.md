@@ -1,159 +1,190 @@
-# agdns-cli
+# agdns
 
-A small CLI that pulls filtering data from the [AdGuard DNS API](https://adguard-dns.io/kb/private-dns/api/overview/):
+`agdns` is a command-line client for the [AdGuard DNS API](https://adguard-dns.io/kb/private-dns/api/overview/).
+It is written in [Blood](https://blood-lang.org/) and builds to one native Linux x86-64 binary with no runtime dependencies.
 
-- `blocklist`: the blocked domains for a device, deduplicated, one per line.
-  Ready to combine with other lists, e.g. to build hosts-format blocklists.
-- `blocked`: every blocked query for a device with timestamp, domain, filter
-  rule, and status, for detail over short ranges.
+- `blocklist` prints the distinct blocked domains for one or more devices, one per line. Use it to build hosts-style blocklists.
+- `blocked` lists every blocked query with its time, domain, rule, and status. Use it to investigate short time ranges.
+- `devices` lists the devices on your account and their IDs.
 
-It has no third-party dependencies. The API key is stored locally with file
-mode `0600`. Requests reuse one keep-alive connection, ask for gzip, and
-follow pagination cursors automatically.
+The API key is stored in a file readable only by you (mode `0600`). Requests use HTTPS with TLS 1.3.
 
 ## Requirements
 
-- Python 3.12+
-- An AdGuard DNS (Private DNS) account with an API key
+- Linux x86-64 with glibc 2.27 or newer
+- Blood 0.0.27 (pinned in `package.blood`)
+- Clang 16 or newer and `lld`, for the release build
+- A CPU with AVX2, or build with `BLOOD_CPU=generic`
+- An AdGuard DNS account with an API key
 
 ## Install
 
-### Arch / EndeavourOS
+### From source
 
-Python 3.14 already ships in `core/python`, and the tool has no third-party
-dependencies, so nothing extra is required. Because Arch's system Python is
-externally managed (PEP 668), use `pipx`:
+Install the pinned Blood toolchain. Check the installer before you run it:
 
-```bash
-yay -S python-pipx          # only if pipx is not installed yet
-pipx install .
-agdns --help
+```sh
+curl -fsSLo blood-install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.27/tools/install/install.sh
+echo "29e42b571c5a519500dd65a94a285d20ade25f9a953f78c935f139309b526251  blood-install.sh" | sha256sum -c -
+sh blood-install.sh
+export PATH="$HOME/.blood/bin:$PATH"
 ```
 
-The command lands in `~/.local/bin` (already on `PATH` on EndeavourOS).
-To reinstall after editing the code:
+Then build from a checkout of this repository:
 
-```bash
-pipx install --force .
+```sh
+blood pkg fetch
+blood build --release --lto thin --opt 3 -o agdns
+sudo install -Dm755 agdns /usr/local/bin/agdns
 ```
 
-### Other platforms
+For a binary that runs on any x86-64 CPU, add `BLOOD_CPU=generic` before `blood build`.
 
-```bash
-pip install -e .            # or: pipx install .
-# or run it without installing:
-python -m agdns --help
+### Arch Linux
+
+`packaging/arch/PKGBUILD` builds the package with the same pinned toolchain and installs it as `/usr/bin/agdns`.
+It downloads the `v2.0.0` tag, so run it after that tag is published:
+
+```sh
+cd packaging/arch
+makepkg -si
 ```
 
 ## Setup
 
-Create an API key in the AdGuard DNS dashboard: *User preferences*, *API keys*.
-Then:
+Create an API key in the AdGuard DNS dashboard under *User preferences*, then *API keys*. Save it:
 
-```bash
-agdns config set-key <API_KEY>
-agdns config show          # confirm it was saved
+```sh
+agdns login               # prompts for the key, checks it, and saves it
+agdns config show         # shows where the key came from and the API URL
 ```
 
-The key is written to `~/.config/agdns-cli/config.json`. Override the directory
-with `AGDNS_CONFIG_DIR` or `XDG_CONFIG_HOME`. The `AGDNS_API_KEY` environment
-variable takes precedence over the file.
+`login` hides what you type. If the terminal cannot hide input, `login` stops and does not save anything.
+In that case, pipe the key in:
+
+```sh
+printf '%s\n' "$KEY" | agdns login
+agdns login --no-verify   # save the key without a test request
+```
+
+The key is saved in `~/.config/agdns-cli/config.json`. Set `AGDNS_CONFIG_DIR` or `XDG_CONFIG_HOME` to change the directory.
+`AGDNS_API_KEY` overrides the saved key.
 
 ## Usage
 
-```bash
-# List devices and their IDs
+```sh
+# Devices and their IDs
 agdns devices
 agdns devices --search phone
 agdns devices --format json
 
-# Blocked domains for a device: deduplicated, one per line (default: last 30 days)
+# Blocked domains: one per line, deduplicated (default: last 30 days)
 agdns blocklist "My Phone" > myphone-blocklist.txt
 agdns blocklist "My Phone" --days 7
-agdns blocklist "My Phone" "Living Room TV"        # several devices, merged
+agdns blocklist "My Phone" "Living Room TV"           # several devices, merged
 
-# Detail view: every blocked query with timestamps and rules
+# Blocked queries with timestamps and rules
 agdns blocked "My Phone"
-agdns blocked "My Phone" --days 7
-agdns blocked "My Phone" --since 2024-05-01 --until 2024-05-31
-agdns blocked "My Phone" --search ads.             # only domains matching "ads."
+agdns blocked "My Phone" --since 2026-05-01 --until 2026-05-31
+agdns blocked "My Phone" --search ads.               # domains that contain "ads."
 agdns blocked "My Phone" --max-records 500
+agdns blocked "My Phone" --summary                   # totals by category and by domain
 agdns blocked "My Phone" --format json > blocked.json
-agdns blocked "My Phone" --summary                 # per-category and per-domain totals
+agdns blocked "My Phone" --url-only                  # unique domains to ./blocked-urls.txt
 
-# By device ID instead of name
+# Use a device ID instead of a name
 agdns blocklist dev111
-agdns blocked dev111 --format json
 ```
 
-Device names match case-sensitively first. If a name is ambiguous, the CLI
-errors out and lists the candidates so you can pass the device ID instead.
+### Device names
+
+A name matches a device ID first, then the exact name, then the name ignoring case.
+If a name matches more than one device, `agdns` lists the candidates and stops. Use the device ID to choose one.
+
+### Time ranges
+
+`--days`, `--since`, and `--until` work the same way on `blocklist` and `blocked`.
+
+- `--days N` looks back N days from now. N must be 1 or more.
+- `--since` and `--until` accept `YYYY-MM-DD`, an ISO 8601 timestamp (`2026-05-01T10:00:00Z`), or epoch seconds.
+- A bare date means midnight UTC.
+- The start must not be later than the end.
 
 ## Commands
 
 | Command | Description |
 | --- | --- |
-| `agdns devices` | List devices (`--search`, `--format`) |
+| `agdns devices` | List devices. Options: `--search`, `--format text\|json` |
 | `agdns blocklist <device>...` | Deduplicated blocked domains, one per line |
-| `agdns blocked <device>...` | Blocked requests with full detail |
-| `agdns config set-key <key>` | Store the API key locally |
-| `agdns config set-url <url>` | Override the API base URL (for testing or proxies) |
-| `agdns config show` | Show the current configuration |
-| `agdns config clear-key` | Remove the stored API key |
+| `agdns blocked <device>...` | Blocked queries with detail |
+| `agdns login` | Save an API key after checking it |
+| `agdns config show` | Show the config file, the API URL, and where the key came from |
+| `agdns config set-key <key>` | Save an API key |
+| `agdns config set-url <url>` | Use another API base URL. It must start with `https://` |
+| `agdns config clear-key` | Remove the saved API key |
+
+Options that a command does not use are an error, so a flag is never ignored silently.
 
 ### `blocklist` options
-
-Uses the aggregated per-domain statistics endpoint, so it is much lighter than
-pulling every log entry. Multi-device runs merge into one list; the API
-aggregates per domain, so no sorting or `uniq` is needed afterward.
 
 | Option | Default | Description |
 | --- | --- | --- |
 | `--days N` | `30` | Look back N days |
-| `--since` / `--until` | – | Explicit range (see below) |
-| `--page-size N` | `1000` | Entries per API request (max 1000) |
+| `--since`, `--until` | | Explicit time range |
+| `--page-size N` | `1000` | Entries per API request, 1 to 1000 |
+
+`blocklist` reads the per-domain statistics endpoint, so it fetches much less than `blocked`.
 
 ### `blocked` options
 
 | Option | Default | Description |
 | --- | --- | --- |
 | `--days N` | `30` | Look back N days |
-| `--since` / `--until` | – | Explicit range (see below) |
-| `--status` | `REQUEST_BLOCKED`, `RESPONSE_BLOCKED` | Filtering status to include (repeatable). Other values: `REQUEST_ALLOWED`, `RESPONSE_ALLOWED`, `MODIFIED`, `NONE` |
-| `--search` | – | Domain substring filter |
-| `--max-records N` | unlimited | Stop after N entries |
-| `--page-size N` | `1000` | Entries per API request (max 1000) |
-| `--summary` | off | Print per-category and per-domain totals |
-| `--format` | `table` | `table` or `json` |
+| `--since`, `--until` | | Explicit time range |
+| `--status S` | `REQUEST_BLOCKED`, `RESPONSE_BLOCKED` | Include only this status. Repeat to add more. Others: `REQUEST_ALLOWED`, `RESPONSE_ALLOWED`, `MODIFIED`, `NONE` |
+| `--search TEXT` | | Keep domains that contain TEXT |
+| `--max-records N` | no limit | Stop after N entries |
+| `--page-size N` | `1000` | Entries per API request, 1 to 1000 |
+| `--summary` | off | Add totals by category and by domain. JSON output also has totals by status |
+| `--url-only` | off | Write unique blocked domains to `blocked-urls.txt` in the current directory. Cannot be combined with `--summary` or `--format` |
+| `--format table\|json` | `table` | Output format |
 
-### Time ranges
+`--url-only` writes to a temporary file and renames it when the run finishes. If the run fails, the earlier file is left unchanged.
 
-`--days`, `--since`, and `--until` work the same way on `blocklist` and
-`blocked`:
+### Exit codes
 
-- `--since` / `--until` accept `YYYY-MM-DD`, ISO 8601 timestamps
-  (`2024-05-01T10:00:00Z`), or epoch seconds (`1714560000`).
-- A bare date means midnight UTC, not the machine's local zone.
-- The range is validated: `--days` must be 1 or more, and the start must not
-  come after the end.
+| Code | Meaning |
+| --- | --- |
+| `0` | Success |
+| `1` | Runtime error, such as a missing key, an API error, or a network failure |
+| `2` | Invalid command line |
 
-## API endpoints
+## API
 
-Every request is authenticated with an `Authorization: ApiKey <key>` header.
-Pass `--account-id` (before the subcommand) to operate on a specific account,
-sent as the `X-Account-Id` header.
+Every request sends `Authorization: ApiKey <key>`. Pass `--account-id ID` before the command to use a specific account.
+It is sent as `X-Account-Id`.
 
-- `GET /oapi/v2/devices`: resolve device names to IDs
-- `GET /oapi/v1/stats/domains`: aggregated per-domain query counts, filtered
-  by devices; entries with `blocked > 0` form the `blocklist` output
-- `GET /oapi/v1/query_log`: per-query detail for a time range, filtered by
-  devices and statuses; used by `blocked`
+- `GET /oapi/v2/devices` resolves device names to IDs.
+- `GET /oapi/v1/stats/domains` returns per-domain counts. `blocklist` uses the entries with `blocked > 0`.
+- `GET /oapi/v1/query_log` returns the query log for a time range. `blocked` uses it.
 
-## Tests
+`agdns` retries connection errors, HTTP 429, and HTTP 5xx responses. It makes up to three attempts in total. It honours `Retry-After`,
+as seconds or as an HTTP date, and waits at most 60 seconds.
 
-```bash
-python -m unittest discover -s tests -t .
+## Security
+
+- The client refuses plain `http://` and private IP addresses.
+- The TLS layer (`tls.Unaudited`) is pre-alpha, has not been audited, and does not check certificate revocation.
+  Review it before you rely on it for sensitive traffic.
+
+## Development
+
+```sh
+blood check && blood lint && blood test     # type check, lint, unit tests
+blood build --release --lto thin --opt 3 -o bin/agdns
+scripts/smoke.sh bin/agdns                  # runs the binary without network access
+scripts/check-version.sh                    # every copy of the version must match
 ```
 
-The suite runs against a local mock of the AdGuard DNS API, so no network or
-real credentials are needed.
+`make check`, `make test`, `make build`, and `make smoke` run the same steps.
+CI runs them on every push and pull request, along with `bandage` and `zizmor`, and builds the Arch package.
