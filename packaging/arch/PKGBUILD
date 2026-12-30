@@ -14,7 +14,8 @@ url='https://github.com/fynks/adguard-dns-cli'
 license=('MIT')
 depends=('glibc')
 makedepends=('clang' 'lld')
-options=('!lto')
+# !debug: no split debug package for a CLI; saves the debugedit pass.
+options=('!lto' '!debug')
 _blood=0.0.27
 _src="adguard-dns-cli-$pkgver"
 source=(
