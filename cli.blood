@@ -269,17 +269,17 @@ pub fn top_domains(domains: Map<str, u64>, count: u64) -> Vec<(str, u64)> {
     let taken: Vec<bool> = []
     for _ in 0..pairs.len() { taken.push(false) }
     let out: Vec<(str, u64)> = []
-    while (out.len() as u64) < count && out.len() < pairs.len() {
+    while out.len().to_u64() < count && out.len() < pairs.len() {
         let best: i64 = -1
         for i in 0..pairs.len() {
             if taken[i] { continue }
-            if best < 0 || pairs[i].1 > pairs[best as u64].1 || (pairs[i].1 == pairs[best as u64].1 && pairs[i].0 < pairs[best as u64].0) {
-                best = i as i64
+            if best < 0 || pairs[i].1 > pairs[best.to_u64()].1 || (pairs[i].1 == pairs[best.to_u64()].1 && pairs[i].0 < pairs[best.to_u64()].0) {
+                best = i.to_i64()
             }
         }
         if best < 0 { break }
-        taken[best as u64] = true
-        out.push(pairs[best as u64].clone())
+        taken[best.to_u64()] = true
+        out.push(pairs[best.to_u64()].clone())
     }
     out
 }
