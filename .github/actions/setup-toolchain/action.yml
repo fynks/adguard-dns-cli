@@ -1,5 +1,5 @@
 name: Set up the Blood toolchain
-description: Installs clang and lld, the pinned Blood release (checked against its version), and optionally bandage (SHA-256 verified).
+description: Installs Node 26, clang and lld, the pinned Blood release (checked against its version), and optionally bandage (SHA-256 verified).
 inputs:
   blood-version:
     description: Blood release, without the leading v.
@@ -16,6 +16,11 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Set up Node 26 (repository tooling)
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: "26"
+
     - name: Install clang and lld (Blood needs Clang 16+)
       shell: bash
       run: |

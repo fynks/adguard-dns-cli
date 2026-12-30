@@ -29,11 +29,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node 26 (repository tooling; the Blood CLI itself needs no Node)
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "26"
-
       - name: Set up the Blood toolchain
         uses: ./.github/actions/setup-toolchain
         with:
