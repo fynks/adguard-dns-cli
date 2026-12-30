@@ -34,10 +34,10 @@ jobs:
         with:
           install-bandage: "false"
 
-      - name: Lock and fetch packages
+      - name: Fetch packages (package.lock must already match)
         run: |
-          scripts/ci-run.sh blood pkg lock
           scripts/ci-run.sh blood pkg fetch
+          git diff --exit-code -- package.lock
 
       - name: Check
         run: scripts/ci-run.sh blood check
@@ -46,7 +46,7 @@ jobs:
         run: scripts/ci-run.sh blood lint
 
       - name: Test
-        run: scripts/ci-run.sh blood test
+        run: scripts/ci-run.sh scripts/check-tests.sh
 
       - name: Build (release)
         env:
