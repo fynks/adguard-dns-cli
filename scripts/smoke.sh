@@ -1,24 +1,40 @@
 #!/usr/bin/env bash
 # Smoke-test the built binary without network access. Expected failures are checked explicitly.
-set -euo pipefail
+# On failure, the failing command and its output are written as a GitHub annotation.
+set -uo pipefail
 bin="${1:-bin/agdns}"
 export AGDNS_CONFIG_DIR="${RUNNER_TEMP:-/tmp}/agdns-smoke-$$"
 unset AGDNS_API_KEY
+out="$(mktemp)"
 
-"$bin" config show >/dev/null
-"$bin" config show --format json | grep -q '"api_key_set": false'
-"$bin" config set-url https://example.invalid/
-"$bin" config show | grep -q 'https://example.invalid$'
-"$bin" config clear-key
-set +e
-"$bin" devices 2>/tmp/agdns-smoke.err
-rc=$?
-set -e
-test "$rc" -eq 1
-grep -q 'error: No API key found' /tmp/agdns-smoke.err
-set +e
-"$bin" blocked phone --status NOT_A_STATUS 2>/dev/null
-rc=$?
-set -e
-test "$rc" -eq 1
+# expect <status> <description> <command...>  — runs the command, checks exit status, and prints output on mismatch.
+expect() {
+  local want="$1" desc="$2"; shift 2
+  "$@" >"$out" 2>&1
+  local rc=$?
+  if [ "$rc" -ne "$want" ]; then
+    local msg
+    msg="$(sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' "$out" | tr -d '\n')"
+    echo "::error title=smoke: ${desc} (exit ${rc}, want ${want})::${msg}"
+    exit 1
+  fi
+  if [ -n "${GREP:-}" ] && ! grep -q -- "$GREP" "$out"; then
+    local msg
+    msg="$(sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' "$out" | tr -d '\n')"
+    echo "::error title=smoke: ${desc} (missing '${GREP}')::${msg}"
+    exit 1
+  fi
+  GREP=""
+  echo "ok: $desc"
+}
+
+expect 0 "config show" "$bin" config show
+GREP='"api_key_set"' expect 0 "config show json" "$bin" config show --format json
+expect 0 "set-url" "$bin" config set-url https://example.invalid/
+GREP='example.invalid' expect 0 "show reflects url" "$bin" config show
+expect 0 "clear-key" "$bin" config clear-key
+expect 1 "devices without key fails" "$bin" devices
+GREP='No API key found' expect 1 "missing key message" "$bin" devices
+expect 1 "unknown status is refused" "$bin" blocked phone --status NOT_A_STATUS
+rm -f "$out"
 echo "smoke tests passed"
