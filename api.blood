@@ -80,7 +80,7 @@ pub struct QueryLogPage {
 }
 
 /// Query totals for one domain.
-@derive(std.Json)
+@derive(std.Json, Copy)
 pub struct DomainValue {
     pub queries: u64 = 0,
     pub blocked: u64 = 0,

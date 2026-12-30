@@ -54,23 +54,23 @@ jobs:
 
       - name: Lock and fetch packages
         run: |
-          blood pkg lock
-          blood pkg fetch
+          scripts/ci-run.sh blood pkg lock
+          scripts/ci-run.sh blood pkg fetch
 
       - name: Check
-        run: blood check
+        run: scripts/ci-run.sh blood check
 
       - name: Lint
-        run: blood lint
+        run: scripts/ci-run.sh blood lint
 
       - name: Test
-        run: blood test
+        run: scripts/ci-run.sh blood test
 
       - name: Build (release)
         env:
           BLOOD_NO_RELR: "1"
         run: |
-          blood build --release -o agdns
+          scripts/ci-run.sh blood build --release -o agdns
           file agdns
           ls -l agdns
 
