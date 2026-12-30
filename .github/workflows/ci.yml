@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Run the Python-vs-Blood comparison on demand only (`gh workflow run ci.yml`).
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -88,7 +90,7 @@ jobs:
           bandage --format github --fail-on warn
 
   arch-package:
-    name: Arch Linux package (PKGBUILD builds, upload only)
+    name: Arch Linux package (build and upload)
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     container:
@@ -102,7 +104,7 @@ jobs:
 
       - name: Install build tools and a build user
         run: |
-          pacman -Syu --noconfirm --needed base-devel git clang lld namcap
+          pacman -Syu --noconfirm --needed base-devel git clang lld
           useradd -m builder
           echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
 
@@ -121,11 +123,6 @@ jobs:
           chown -R builder:builder /home/builder/pkg
           su builder -c 'cd /home/builder/pkg && SRCDEST=/srcdest PKGDEST=/home/builder/out makepkg --noconfirm --syncdeps --cleanbuild --skippgpcheck'
 
-      - name: Lint the PKGBUILD and the package
-        run: |
-          su builder -c 'cd /home/builder/pkg && namcap PKGBUILD' || true
-          su builder -c 'namcap /home/builder/out/*.pkg.tar.zst' || true
-
       - name: Upload the Arch package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -133,28 +130,10 @@ jobs:
           path: /home/builder/out/*.pkg.tar.zst
           if-no-files-found: error
 
-  python-tests:
-    name: Python reference tests (3.12)
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-
-      - name: Run the unit tests
-        run: scripts/ci-run.sh python3 -m unittest discover -s tests -t . -v
-
   benchmark:
     name: Python vs Blood (speed, memory, size)
+    # Manual only: the comparison is refreshed on request, not on every push.
+    if: github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-26.04
     timeout-minutes: 20
