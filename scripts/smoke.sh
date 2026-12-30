@@ -48,6 +48,6 @@ GREP='agdns 2.0.0' expect 0 "--version prints the version" "$bin" --version
 GREP="Run 'agdns --help'" expect 2 "unknown option exits 2 with a hint" "$bin" devices --bogus
 GREP='Config file' expect 0 "config show prints the file" "$bin" config show
 GREP='No API key found' expect 1 "missing key message" "$bin" devices
-expect 1 "unknown status is refused" "$bin" blocked phone --status NOT_A_STATUS
+expect 2 "unknown status is refused" "$bin" blocked phone --status NOT_A_STATUS
 rm -f "$out"
 echo "smoke tests passed"
