@@ -44,7 +44,7 @@ fn run(argv: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sy
     } catch {
         AppError.Usage { message } => report(message),
         AppError.Api { message, .. } => report(message),
-        std.json.Bad { .. } => report("The API response has a shape this CLI does not understand. Please report this with the command you ran."),
+        std.Malformed { .. } => report("The API response has a shape this CLI does not understand. Please report this with the command you ran."),
         other => report("The request to the AdGuard DNS API could not be completed."),
     }
 }

@@ -152,7 +152,7 @@ pub struct WireQueryLogPage {
     pub pages: Option<Vec<WirePageDescriptor>>,
 }
 
-@derive(std.Json)
+@derive(std.Json, Copy)
 pub struct WireDomainValue {
     pub queries: Option<u64>,
     pub blocked: Option<u64>,
@@ -198,7 +198,7 @@ pub fn device_page_of(w: WireDevicePage) -> DevicePage {
     if w.items.clone() is .Some(list) {
         for i in 0..list.len() { items.push(device_of(list[i].clone())) }
     }
-    DevicePage { items: items, navigation: navigation_of(w.navigation.clone()) }
+    DevicePage { items: items, navigation: navigation_of(w.navigation) }
 }
 
 /// A query-log entry from the wire.
@@ -213,7 +213,7 @@ pub fn query_item_of(w: WireQueryLogItem) -> QueryLogItem {
         }
     }
     QueryLogItem {
-        time_millis: w.time_millis.clone() ?? 0,
+        time_millis: w.time_millis ?? 0,
         domain: w.domain.clone() ?? "",
         device_id: w.device_id.clone() ?? "",
         category_type: w.category_type.clone() ?? "",
@@ -224,9 +224,9 @@ pub fn query_item_of(w: WireQueryLogItem) -> QueryLogItem {
 /// A page descriptor from the wire.
 pub fn page_descriptor_of(w: WirePageDescriptor) -> PageDescriptor {
     PageDescriptor {
-        page_number: w.page_number.clone() ?? 0,
+        page_number: w.page_number ?? 0,
         page_cursor: w.page_cursor.clone() ?? "",
-        current: w.current.clone() ?? false,
+        current: w.current ?? false,
     }
 }
 
@@ -248,9 +248,9 @@ pub fn domain_stat_of(w: WireDomainStat) -> DomainStat {
     let value = DomainValue { queries: 0, blocked: 0, companies: 0 }
     if w.value.clone() is .Some(v) {
         value = DomainValue {
-            queries: v.queries.clone() ?? 0,
-            blocked: v.blocked.clone() ?? 0,
-            companies: v.companies.clone() ?? 0,
+            queries: v.queries ?? 0,
+            blocked: v.blocked ?? 0,
+            companies: v.companies ?? 0,
         }
     }
     DomainStat { domain: w.domain.clone() ?? "", value: value }
@@ -262,7 +262,7 @@ pub fn stats_page_of(w: WireStatsPage) -> StatsPage {
     if w.stats.clone() is .Some(list) {
         for i in 0..list.len() { stats.push(domain_stat_of(list[i].clone())) }
     }
-    StatsPage { stats: stats, navigation: navigation_of(w.navigation.clone()) }
+    StatsPage { stats: stats, navigation: navigation_of(w.navigation) }
 }
 
 /// Connection settings for one command.
