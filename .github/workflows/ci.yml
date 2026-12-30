@@ -158,6 +158,9 @@ jobs:
           python3 --version
           python3 scripts/compare.py bin/agdns 60 > compare-output.txt
           cat compare-output.txt >> "$GITHUB_STEP_SUMMARY"
+          # Also publish the report as a notice annotation, so it can be read through the checks API.
+          msg="$(sed -e 's/%/%25/g' -e 's/$/%0A/' compare-output.txt | tr -d '\n')"
+          echo "::notice title=Python vs Blood::${msg}"
 
       - name: Upload the comparison
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
