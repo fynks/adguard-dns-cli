@@ -351,8 +351,12 @@ priv fn pairs_json(pairs: [(str, u64)]) -> str {
     out
 }
 
-/// `blocked --url-only`: write each unique blocked domain to `blocked-urls.txt` as it arrives, so the
-/// list is never built in memory. The file replaces any earlier one only when the run completes. On an error
+/// Bytes of unique domains buffered before they are written to `blocked-urls.txt`. Batching turns one
+/// `write(2)` per domain into one per 64 KiB.
+priv const URL_FLUSH_BYTES: u64 = 65536
+
+/// `blocked --url-only`: write each unique blocked domain to `blocked-urls.txt` as it arrives, batched in a
+/// buffer, so the list is never built in memory. The file replaces any earlier one only when the run completes. On an error
 /// the partial file is removed and the earlier file is left alone.
 priv fn write_urls(api: Api, from: i64, to: i64, ids: [str], statuses: [str], search: str, max_records: Option<u64>, page_size: u64) -> u64 needs { http.Client, std.sys.Clock, std.sys.Fs } fails { AppError, std.Malformed, std.sys.IoError } {
     let file = std.sys.AtomicFile.create("blocked-urls.txt", 420)?
@@ -362,6 +366,7 @@ priv fn write_urls(api: Api, from: i64, to: i64, ids: [str], statuses: [str], se
     let seen_domains = Set.new<str>()
     let unique: u64 = 0
     let total: u64 = 0
+    let pending = std.bytes.Bytes.new()
     try {
         while true {
             let page = fetch_json(api, "/oapi/v1/query_log", query_params(from, to, ids, statuses, search, limit, cursor))?
@@ -376,13 +381,20 @@ priv fn write_urls(api: Api, from: i64, to: i64, ids: [str], statuses: [str], se
                     unique += 1
                     let text: str = "${item.domain}\n"
                     let bytes: [u8] = text
-                    std.sys.AtomicFile.write_all(file, bytes)?
+                    pending.push_bytes(bytes)
+                    if pending.len() >= URL_FLUSH_BYTES {
+                        std.sys.AtomicFile.write_all(file, pending.view_of())?
+                        pending.consume(pending.len())
+                    }
                 }
             }
             if reached(max_records, total) { break }
             let next = advance(mut seen_cursors, page_after(.Pages, page))
             if next is .None { break }
             cursor = next
+        }
+        if pending.len() > 0 {
+            std.sys.AtomicFile.write_all(file, pending.view_of())?
         }
     } catch {
         e => {
