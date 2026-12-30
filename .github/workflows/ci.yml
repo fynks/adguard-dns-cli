@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Blood release pinned in package.blood (toolchain: "0.0.27").
+  BLOOD_VERSION: "0.0.27"
+  # bandage v0.3.0: Blood static analyser (dead code, unused deps, cycles, duplication, complexity).
+  BANDAGE_VERSION: "v0.3.0"
+
+jobs:
+  build:
+    name: Check, test and build (linux-x86_64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 26 (repository tooling; the Blood CLI itself needs no Node)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+
+      - name: Install Clang and lld (Blood needs Clang 16+)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends clang lld
+          clang --version
+          ld.lld --version
+
+      - name: Install Blood ${{ env.BLOOD_VERSION }}
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/install.sh" "https://raw.githubusercontent.com/anomalyco/blood/v${BLOOD_VERSION}/tools/install/install.sh"
+          sh "$RUNNER_TEMP/install.sh"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Check the Blood version
+        run: |
+          blood --version
+          blood --version | grep -F "$BLOOD_VERSION"
+
+      - name: Fetch packages
+        run: blood pkg fetch
+
+      - name: Check
+        run: blood check
+
+      - name: Lint
+        run: blood lint
+
+      - name: Test
+        run: blood test
+
+      - name: Build (release)
+        env:
+          BLOOD_NO_RELR: "1"
+        run: |
+          blood build --release -o agdns
+          file agdns
+          ls -l agdns
+
+      - name: Smoke test
+        run: |
+          env AGDNS_CONFIG_DIR="$RUNNER_TEMP/agdns-smoke" ./agdns config show
+          env AGDNS_CONFIG_DIR="$RUNNER_TEMP/agdns-smoke" ./agdns config set-url https://example.invalid/
+          env AGDNS_CONFIG_DIR="$RUNNER_TEMP/agdns-smoke" ./agdns config show --format json
+          env AGDNS_CONFIG_DIR="$RUNNER_TEMP/agdns-smoke" ./agdns devices; test $? -eq 1
+
+      - name: Upload the binary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agdns-linux-x86_64
+          path: agdns
+          if-no-files-found: error
+
+  analyse:
+    name: bandage audit (Blood static analysis)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download bandage ${{ env.BANDAGE_VERSION }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$BANDAGE_VERSION" --repo anveld-dev/bandage \
+            --pattern 'bandage-linux-x86_64.tar.gz' --pattern 'SHA256SUMS' --dir "$RUNNER_TEMP/bandage"
+          cd "$RUNNER_TEMP/bandage"
+          grep ' bandage-linux-x86_64.tar.gz$' SHA256SUMS | sha256sum -c -
+          tar -xzf bandage-linux-x86_64.tar.gz
+          sudo install -m 0755 bandage /usr/local/bin/bandage
+
+      - name: Run bandage
+        run: |
+          bandage --version
+          bandage --format github --fail-on warn

@@ -1,0 +1,311 @@
+/// Thin client for the AdGuard DNS API: devices, the query log and per-domain statistics.
+/// Requests go through `http.Client`; each call follows the API's cursors until they run out.
+namespace agdns
+
+/// Rows requested per page for list endpoints.
+pub const PAGE_LIMIT: u64 = 1000
+
+/// Attempts per request before giving up on 429, 5xx or a dropped connection.
+pub const MAX_ATTEMPTS: u64 = 3
+
+/// Longest back-off between attempts, in seconds.
+pub const MAX_BACKOFF_SECS: u64 = 8
+
+/// Errors the user sees. Every command reports these as `error: <message>` with exit code 1.
+pub enum AppError {
+    Usage { message: str },
+    Api { status: u64, message: str },
+}
+
+/// A device on the account.
+@derive(std.Json)
+pub struct Device {
+    pub id: str = "",
+    pub name: str = "",
+    pub dns_server_id: str = "",
+    pub device_type: str = "",
+}
+
+/// A cursor pointing at the next page, if any.
+@derive(std.Json)
+pub struct NextCursor {
+    pub page_cursor: str = "",
+}
+
+/// The `navigation` block used by the device and statistics endpoints.
+@derive(std.Json)
+pub struct Navigation {
+    pub next: NextCursor = NextCursor {},
+}
+
+/// One page of devices.
+@derive(std.Json)
+pub struct DevicePage {
+    pub items: Vec<Device> = [],
+    pub navigation: Navigation = Navigation {},
+}
+
+/// Filtering details of one query-log entry.
+@derive(std.Json)
+pub struct FilteringInfo {
+    pub filtering_status: str = "",
+    pub filter_rule: str = "",
+    pub filtering_category_id: str = "",
+    pub blocked_service_id: str = "",
+}
+
+/// One query-log entry.
+@derive(std.Json)
+pub struct QueryLogItem {
+    pub time_millis: i64 = 0,
+    pub domain: str = "",
+    pub device_id: str = "",
+    pub category_type: str = "",
+    pub filtering_info: FilteringInfo = FilteringInfo {},
+}
+
+/// A page descriptor of the query log: the page number and the cursor that reaches it.
+@derive(std.Json)
+pub struct PageDescriptor {
+    pub page_number: u64 = 0,
+    pub page_cursor: str = "",
+    pub current: bool = false,
+}
+
+/// One page of the query log.
+@derive(std.Json)
+pub struct QueryLogPage {
+    pub items: Vec<QueryLogItem> = [],
+    pub pages: Vec<PageDescriptor> = [],
+}
+
+/// Query totals for one domain.
+@derive(std.Json)
+pub struct DomainValue {
+    pub queries: u64 = 0,
+    pub blocked: u64 = 0,
+    pub companies: u64 = 0,
+}
+
+/// Per-domain statistics.
+@derive(std.Json)
+pub struct DomainStat {
+    pub domain: str = "",
+    pub value: DomainValue = DomainValue {},
+}
+
+/// One page of per-domain statistics.
+@derive(std.Json)
+pub struct StatsPage {
+    pub stats: Vec<DomainStat> = [],
+    pub navigation: Navigation = Navigation {},
+}
+
+/// Connection settings for one command.
+pub struct ApiClient {
+    pub base_url: str,
+    pub api_key: str,
+    pub account_id: str = "",
+}
+
+/// Back-off before attempt `attempt + 1`: 1, 2, 4, then capped at `MAX_BACKOFF_SECS`.
+priv fn backoff_secs(attempt: u64) -> u64 {
+    let delay: u64 = 1
+    for _ in 0..attempt { delay = delay * 2 }
+    if delay > MAX_BACKOFF_SECS { MAX_BACKOFF_SECS } else { delay }
+}
+
+/// Wait time from a `Retry-After` header (capped at 60 s), or the back-off when it is absent.
+priv fn retry_delay(resp: http.ClientResponse, attempt: u64) -> u64 {
+    if resp.header("Retry-After") is .Some(value) {
+        let secs: u64 = std.num.parse_u64(value.trim()) ?? 60
+        return if secs > 60 { 60 } else { secs }
+    }
+    backoff_secs(attempt)
+}
+
+/// Percent-encode everything outside RFC 3986's unreserved set.
+pub fn percent_encode(s: str) -> str fails { std.Malformed } {
+    let hex: [u8] = "0123456789ABCDEF"
+    let out = std.bytes.Bytes.new()
+    let b: [u8] = s
+    for i in 0..b.len() {
+        let c: u8 = b[i]
+        let plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+            || c == '-' || c == '_' || c == '.' || c == '~'
+        if plain {
+            out.push_byte(c)
+        } else {
+            out.push_byte('%')
+            out.push_byte(hex[(c >> 4).to_u64()])
+            out.push_byte(hex[(c & 15).to_u64()])
+        }
+    }
+    out.to_str()?
+}
+
+/// `base` followed by the query string built from `params`, in order, with values percent-encoded.
+pub fn with_query(base: str, params: [(str, str)]) -> str fails { std.Malformed } {
+    let out: str = base.clone()
+    let sep: str = "?"
+    for i in 0..params.len() {
+        out.push(sep)
+        out.push(params[i].0)
+        out.push("=")
+        out.push(percent_encode(params[i].1)?)
+        sep = "&"
+    }
+    out
+}
+
+/// The `Authorization`, `Accept`, `User-Agent` and optional `X-Account-Id` headers for `api`.
+priv fn request_options(api: ApiClient) -> http.RequestOptions {
+    let headers: Vec<(str, str)> = [
+        ("Authorization", "ApiKey ${api.api_key}"),
+        ("Accept", "application/json"),
+        ("User-Agent", "agdns-cli/2.0"),
+    ]
+    if api.account_id.len() > 0 {
+        headers.push(("X-Account-Id", api.account_id))
+    }
+    http.RequestOptions { headers }
+}
+
+/// GET `url`, retrying on connection errors, 429 and 5xx. Returns the last response that
+/// is not retryable, or fails with `AppError.Api` when every attempt failed.
+priv fn fetch_with_retry(url: str, api: ApiClient) -> http.ClientResponse needs { http.Client, std.sys.Clock } fails { AppError } {
+    let attempt: u64 = 0
+    let last_status: u64 = 0
+    while attempt < MAX_ATTEMPTS {
+        let wait = backoff_secs(attempt)
+        let res = try http.Client.get(url, request_options(api))
+        if res is .Ok(resp) {
+            if resp.status != 429 && resp.status < 500 { return resp }
+            last_status = resp.status.to_u64()
+            wait = retry_delay(resp, attempt)
+        } else {
+            last_status = 0
+        }
+        attempt += 1
+        if attempt < MAX_ATTEMPTS { std.time.sleep(std.time.seconds(wait.to_i64())) }
+    }
+    if last_status == 0 {
+        fail AppError.Api { status: 0, message: "Could not reach the AdGuard DNS API." }
+    }
+    fail AppError.Api { status: last_status, message: "API request failed ($last_status)." }
+}
+
+/// GET `path` with `params` and decode the JSON body as `T`. A 401 or 403 is an authentication error;
+/// a 404 means the endpoint is missing.
+pub fn get_json<T: std.Json>(api: ApiClient, path: str, params: [(str, str)]) -> T needs { http.Client, std.sys.Clock } fails { AppError, http.ClientError, std.Malformed } {
+    let url = with_query("${api.base_url}$path", params)?
+    let resp = fetch_with_retry(url, api)?
+    if resp.status == 200 { return resp.json<T>()? }
+    let status = resp.status.to_u64()
+    if status == 401 || status == 403 {
+        fail AppError.Api { status, message: "Authentication failed: check your API key and account permissions." }
+    }
+    if status == 404 { fail AppError.Api { status, message: "Endpoint not found: $path" } }
+    fail AppError.Api { status, message: "API request failed ($status)." }
+}
+
+/// Every device on the account (optionally filtered by `search`), following the cursors.
+pub fn list_devices(api: ApiClient, search: str) -> Vec<Device> needs { http.Client, std.sys.Clock } fails { AppError, http.ClientError, std.Malformed } {
+    let out: Vec<Device> = []
+    let cursor: str = ""
+    let seen = Set.new<str>()
+    let more = true
+    while more {
+        let params: Vec<(str, str)> = [("limit", "1000")]
+        if search.len() > 0 { params.push(("search", search)) }
+        if cursor.len() > 0 { params.push(("cursor", cursor)) }
+        let page: DevicePage = get_json<DevicePage>(api, "/oapi/v2/devices", params)?
+        for device in page.items { out.push(device) }
+        cursor = page.navigation.next.page_cursor
+        if cursor.len() == 0 || !seen.insert(cursor.clone()) { more = false }
+    }
+    out
+}
+
+/// The devices whose ID equals `name`, or failing that whose name equals it exactly,
+/// or failing that whose name matches case-insensitively.
+pub fn match_devices(devices: [Device], name: str) -> Vec<Device> {
+    let by_id: Vec<Device> = []
+    let exact: Vec<Device> = []
+    let folded: Vec<Device> = []
+    for i in 0..devices.len() {
+        if devices[i].id == name { by_id.push(devices[i].clone()) }
+        if devices[i].name == name { exact.push(devices[i].clone()) }
+        if std.text.eq_ignore_ascii_case(devices[i].name, name) { folded.push(devices[i].clone()) }
+    }
+    if by_id.len() > 0 { return by_id }
+    if exact.len() > 0 { return exact }
+    folded
+}
+
+/// Exactly one device for `name`, or an error that names the candidates.
+pub fn resolve_device(devices: [Device], name: str) -> Device fails { AppError } {
+    let found = match_devices(devices, name)
+    if found.len() == 0 {
+        fail AppError.Usage { message: "No device named '$name' was found in your account." }
+    }
+    if found.len() > 1 {
+        let names: str = ""
+        for i in 0..found.len() {
+            if i > 0 { names.push(", ") }
+            names.push("${found[i].name} (${found[i].id})")
+        }
+        fail AppError.Usage { message: "Multiple devices match '$name': $names. Use the device ID instead." }
+    }
+    found[0].clone()
+}
+
+/// The cursor of the page after the current one, or empty when there is none. Without a page flagged
+/// `current`, the last descriptor's cursor is used, as before.
+pub fn next_page_cursor(pages: [PageDescriptor]) -> str {
+    let n = pages.len()
+    if n == 0 { return "" }
+    let found = false
+    let current: u64 = 0
+    for i in 0..n {
+        if pages[i].current && !found {
+            found = true
+            current = pages[i].page_number
+        }
+    }
+    if !found { return pages[n - 1].page_cursor.clone() }
+    for i in 0..n {
+        if pages[i].page_number == current + 1 { return pages[i].page_cursor.clone() }
+    }
+    ""
+}
+
+/// The statistics cursor, or empty when there is none.
+pub fn next_stats_cursor(nav: Navigation) -> str {
+    nav.next.page_cursor.clone()
+}
+
+test "a cursor is followed from the current page" {
+    let pages: Vec<PageDescriptor> = [
+        PageDescriptor { page_number: 1, page_cursor: "c1", current: true },
+        PageDescriptor { page_number: 2, page_cursor: "c2", current: false },
+    ]
+    assert next_page_cursor(pages) == "c2"
+    let last: Vec<PageDescriptor> = [PageDescriptor { page_number: 3, page_cursor: "c3", current: false }]
+    assert next_page_cursor(last) == "c3"
+}
+
+test "percent encoding keeps unreserved bytes" {
+    assert percent_encode("a b/c")? == "a%20b%2Fc"
+    assert with_query("/x", [("q", "a+b")])? == "/x?q=a%2Bb"
+}
+
+test "devices match by ID, then exact name, then case-insensitive name" {
+    let devices: Vec<Device> = [
+        Device { id: "dev1", name: "Phone" },
+        Device { id: "dev2", name: "phone" },
+    ]
+    assert match_devices(devices, "dev1").len() == 1
+    assert match_devices(devices, "Phone")[0].id == "dev1"
+    assert match_devices(devices, "PHONE").len() == 2
+}

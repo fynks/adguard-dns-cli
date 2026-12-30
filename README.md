@@ -157,3 +157,24 @@ python -m unittest discover -s tests -t .
 
 The suite runs against a local mock of the AdGuard DNS API, so no network or
 real credentials are needed.
+
+## Blood port (native Linux binary)
+
+The CLI is also written in [Blood](https://blood-lang.org/) (`package.blood`, `*.blood`). It builds to a single
+optimized Linux x86-64 executable with no runtime. The Python package above is kept as the reference
+implementation until the Blood build is verified in CI.
+
+Build requirements: Linux x86-64 with glibc 2.27+, Clang 16+ and lld, and a CPU with AVX2 (Haswell/Zen or newer;
+set `BLOOD_CPU=generic` otherwise).
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.27/tools/install/install.sh | sh
+export PATH="$HOME/.blood/bin:$PATH"
+blood pkg fetch
+blood check && blood lint && blood test
+blood build --release -o agdns
+./agdns --help
+```
+
+The same commands, with the pinned toolchain and the `bandage` analyser, run in `.github/workflows/ci.yml`.
+The commands and options match the Python CLI above.
