@@ -143,6 +143,10 @@ jobs:
         if: steps.package.outputs.cache-hit != 'true'
         run: |
           cp -r packaging/arch /home/builder/pkg
+          # The staged source is this checkout, not the 2.0.0 tag archive, so its pinned checksum cannot match.
+          # Only the build copy changes; the committed PKGBUILD keeps the pin.
+          sed -i "s/^  '304d9d7ba62889ab8e02e79bc8499d9c77ca95ce89f03155acb4389ecb3e3789'$/  'SKIP'/" /home/builder/pkg/PKGBUILD
+          grep -q "^  'SKIP'$" /home/builder/pkg/PKGBUILD
           chown -R builder:builder /home/builder/pkg
           # --nodeps: the makedepends are installed above. --cleanbuild: never reuse an old source tree.
           scripts/ci-run.sh su builder -c 'cd /home/builder/pkg && SRCDEST=/home/builder/srccache PKGDEST=/home/builder/out makepkg --noconfirm --nodeps --cleanbuild --skippgpcheck'
