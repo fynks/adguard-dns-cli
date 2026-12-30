@@ -8,7 +8,7 @@ pub const MAX_ATTEMPTS: u64 = 3
 /// Longest back-off between attempts, in seconds.
 pub const MAX_BACKOFF_SECS: u64 = 8
 
-/// Errors the user sees. Every command reports these as `error: <message>` with exit code 1.
+/// Errors the user sees. `Usage` and `Api` exit with code 1. `Args` exits with code 2.
 pub enum AppError {
     /// A runtime problem, such as a missing API key. Exit code 1.
     Usage { message: str },
@@ -150,8 +150,8 @@ pub fn domain_stat_of(v: std.json.Value) -> DomainStat {
     }
 }
 
-/// The cursor of the page after `page`, or `.None` when there is none. Mirrors the Python client:
-/// after the page flagged `current`, use the next page number's cursor; otherwise the last page's.
+/// The cursor of the page after `page`, or `.None` when there is none. After the page flagged
+/// `current`, that is the next page number's cursor. Otherwise it is the last page's cursor.
 pub fn page_after(style: CursorStyle, page: std.json.Value) -> Option<str> {
     match style {
         .Navigation => non_empty(text_of(member(member(page, "navigation"), "next"), "page_cursor")),
@@ -219,7 +219,7 @@ priv fn request_options(api: Api) -> http.RequestOptions {
     let headers: Vec<(str, str)> = [
         ("Authorization", "ApiKey ${api.key}"),
         ("Accept", "application/json"),
-        ("User-Agent", "agdns-cli/2.0"),
+        ("User-Agent", "agdns-cli/$VERSION"),
     ]
     if api.account.len() > 0 { headers.push(("X-Account-Id", api.account.clone())) }
     http.RequestOptions { headers: headers }
@@ -239,18 +239,28 @@ priv fn backoff_secs(attempt: u64) -> u64 {
     if delay > MAX_BACKOFF_SECS { MAX_BACKOFF_SECS } else { delay }
 }
 
+/// The wait for a `Retry-After` value: a number of seconds, or an HTTP date. Capped at 60 seconds.
+/// Any other value falls back to the normal back-off.
+priv fn retry_after_secs(value: str, attempt: u64) -> u64 needs { std.sys.Clock } {
+    if std.num.parse_u64(value) is .Some(secs) { return capped_wait(secs.to_i64()) }
+    if http_date_secs(value) is .Some(at) { return capped_wait(at - std.time.wall_ns() / 1000000000) }
+    backoff_secs(attempt)
+}
+
+/// `secs` limited to the range 0 to 60.
+priv fn capped_wait(secs: i64) -> u64 {
+    if secs < 0 { 0 } else if secs > 60 { 60 } else { secs.to_u64() }
+}
+
 /// One attempt at `url`, classified.
-priv fn attempt(api: Api, url: str, path: str, n: u64) -> Attempt needs { http.Client } {
+priv fn attempt(api: Api, url: str, path: str, n: u64) -> Attempt needs { http.Client, std.sys.Clock } {
     let resp = match try http.Client.get(url, request_options(api)) {
         .Ok(r) => r,
         .Err(_) => return Attempt.Retry { wait: backoff_secs(n), message: "Could not reach the AdGuard DNS API." },
     }
     let code = resp.status.to_u64()
     if code == 429 || code >= 500 {
-        let wait = if resp.header("Retry-After") is .Some(value) {
-            let secs: u64 = std.num.parse_u64(value.trim()) ?? 60
-            if secs > 60 { 60 } else { secs }
-        } else { backoff_secs(n) }
+        let wait = if resp.header("Retry-After") is .Some(value) { retry_after_secs(value.trim(), n) } else { backoff_secs(n) }
         return Attempt.Retry { wait: wait, message: "API request failed ($code)." }
     }
     if code == 401 || code == 403 {

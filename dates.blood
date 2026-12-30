@@ -36,7 +36,7 @@ pub fn zero_pad(v: i64, width: u64) -> str {
     out
 }
 
-/// UTC `YYYY-MM-DD HH:MM:SS` for Unix milliseconds; empty for 0, as the Python CLI printed.
+/// UTC `YYYY-MM-DD HH:MM:SS` for Unix milliseconds. Returns an empty string for 0, which means no time.
 pub fn format_millis(ms: i64) -> str {
     if ms == 0 { return "" }
     let secs = ms / 1000
@@ -118,6 +118,24 @@ pub fn parse_time(text: str) -> i64 fails { AppError } {
     (days * 86400 + clock - offset) * 1000 + ms
 }
 
+/// Unix seconds for an HTTP date such as `Sun, 06 Nov 1994 08:49:37 GMT`, or `.None` for other text.
+pub fn http_date_secs(text: str) -> Option<i64> {
+    let s = text.trim()
+    let b: [u8] = s
+    if b.len() != 29 || s[25..29].clone() != " GMT" { return .None }
+    let day = digits(b, 5, 2) ?? -1
+    let year = digits(b, 12, 4) ?? -1
+    let hh = digits(b, 17, 2) ?? -1
+    let mm = digits(b, 20, 2) ?? -1
+    let ss = digits(b, 23, 2) ?? -1
+    let name = s[8..11].clone()
+    let names: [str] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    let month: i64 = 0
+    for i in 0..12 { if names[i] == name { month = i.to_i64() + 1 } }
+    if month == 0 || day < 1 || day > 31 || year < 0 || hh < 0 || hh > 23 || mm < 0 || mm > 59 || ss < 0 || ss > 60 { return .None }
+    .Some(days_from_civil(year, month, day) * 86400 + hh * 3600 + mm * 60 + ss)
+}
+
 test "dates round-trip through civil days" {
     assert days_from_civil(1970, 1, 1) == 0
     assert civil_from_days(0) == (1970, 1, 1)
@@ -133,7 +151,13 @@ test "CLI times parse as UTC milliseconds" {
     assert (try parse_time("nonsense")) is .Err(_)
 }
 
-test "millis format as the Python CLI printed them" {
+test "format_millis writes UTC and leaves 0 empty" {
     assert format_millis(0) == ""
     assert format_millis(1767052800000) == "2025-12-30 00:00:00"
+}
+
+test "HTTP dates parse as Unix seconds" {
+    assert (http_date_secs("Sun, 06 Nov 1994 08:49:37 GMT") ?? -1) == 784111777
+    assert http_date_secs("soon") is .None
+    assert http_date_secs("Sun, 06 Xxx 1994 08:49:37 GMT") is .None
 }

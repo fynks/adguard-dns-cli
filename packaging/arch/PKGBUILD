@@ -1,10 +1,9 @@
 # Maintainer: fynks
 # AdGuard DNS API command-line client, written in Blood (https://blood-lang.org/).
 #
-# The build uses the pinned Blood 0.0.27 release, installed offline from its archive with the
-# release's SHA256SUMS.txt (the installer checks the archive before it extracts anything).
-# Release checksums are pinned below. Replace the project source with its tag checksum once v2.0.0 is
-# tagged (run `updpkgsums`); until then it is SKIP.
+# Blood 0.0.27 is installed from its release archive, offline. The archive, its checksum list and the
+# installer are checked against the SHA-256 values below before use. The project source is SKIP until
+# v2.0.0 is tagged; then run `updpkgsums` and pin its checksum.
 pkgname=agdns-cli
 pkgver=2.0.0
 pkgrel=1
@@ -13,8 +12,8 @@ arch=('x86_64')
 url='https://github.com/fynks/adguard-dns-cli'
 license=('MIT')
 depends=('glibc')
-makedepends=('clang' 'lld')
-# !debug: no split debug package for a CLI; saves the debugedit pass.
+makedepends=('clang' 'git' 'lld')
+# No split debug package for a CLI, so skip the debugedit pass.
 options=('!lto' '!debug')
 _blood=0.0.27
 _src="adguard-dns-cli-$pkgver"
@@ -43,7 +42,7 @@ build() {
     --no-default
 
   cd "$srcdir/$_src"
-  # Portable x86-64 code: the package must run on any CPU with the x86-64 baseline.
+  # Portable code: runs on any x86-64 CPU, not only those with AVX2.
   BLOOD_CPU=generic \
     "$blood_root/toolchains/v$_blood/blood" build --release --lto thin --opt 3 -o bin/agdns
 }

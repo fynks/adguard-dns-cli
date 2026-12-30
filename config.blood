@@ -45,7 +45,7 @@ pub fn config_file() -> str needs { std.sys.Env } fails { AppError } {
     std.path.join(config_dir()?, "config.json")
 }
 
-/// Load the stored settings. A missing or unreadable file means defaults, as in the Python CLI.
+/// Load the stored settings. A missing file means defaults. An unreadable or invalid file is an error.
 pub fn load() -> Config needs { std.sys.Env, std.sys.Fs } fails { AppError, std.sys.IoError, std.Malformed } {
     let path = config_file()?
     if !std.sys.Fs.exists(path)? { return Config {} }

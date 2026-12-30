@@ -4,8 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  # Run the Python-vs-Blood comparison on demand only (`gh workflow run ci.yml`).
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -36,6 +34,9 @@ jobs:
         with:
           install-bandage: "false"
           cache-key: ${{ hashFiles('package.blood', 'package.lock', '**/*.blood') }}
+
+      - name: Check the version strings agree
+        run: scripts/check-version.sh
 
       - name: Fetch packages (package.lock must already match)
         run: |
@@ -131,10 +132,11 @@ jobs:
         if: steps.package.outputs.cache-hit != 'true'
         run: |
           # Rewritten on every run, so a restored cache never supplies stale sources.
+          ver="$(sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD)"
           mkdir -p /home/builder/srccache /home/builder/out
           # The working tree of this checkout, packed under the same top directory a GitHub tag archive has.
-          tar -czf /home/builder/srccache/agdns-cli-2.0.0.tar.gz --exclude=./.git --exclude=./bin \
-            --transform 's,^\.,adguard-dns-cli-2.0.0,' -C "$GITHUB_WORKSPACE" .
+          tar -czf "/home/builder/srccache/agdns-cli-$ver.tar.gz" --exclude=./.git --exclude=./bin \
+            --transform "s,^\\.,adguard-dns-cli-$ver," -C "$GITHUB_WORKSPACE" .
           chown -R builder:builder /home/builder
 
       - name: Build the package with makepkg
@@ -150,79 +152,6 @@ jobs:
         with:
           name: agdns-cli-arch-x86_64
           path: /home/builder/out/*.pkg.tar.zst
-          if-no-files-found: error
-
-  benchmark:
-    name: Python vs Blood (offline, API path against a local mock)
-    # Manual only: the comparison is refreshed on request, not on every push.
-    if: github.event_name == 'workflow_dispatch'
-    needs: build
-    runs-on: ubuntu-26.04
-    timeout-minutes: 60
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Download the Blood binary built by the build job
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: agdns-linux-x86_64
-          path: bin
-
-      - name: Set up the Blood toolchain
-        uses: ./.github/actions/setup-toolchain
-        with:
-          install-bandage: "false"
-          cache-key: ${{ hashFiles('package.blood', 'package.lock', '**/*.blood') }}
-
-      - name: Build the benchmark variant of Blood
-        # Same source, one change: the transport policy allows the loopback address, so the client
-        # can reach the local mock. The shipped binary keeps the fail-closed default.
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("main.blood")
-          s = p.read_text(encoding="utf-8")
-          old = "provide { http.Client.Host, tls.Unaudited } {"
-          new = ("provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, "
-                 "http.Client.Reactor(http.ClientReactorConfig { allow_private_ips: true }), tls.Unaudited } {")
-          assert s.count(old) == 1, "provide line not found"
-          p.write_text(s.replace(old, new), encoding="utf-8")
-          PY
-          scripts/ci-run.sh blood build --release --lto thin --opt 3 -o bin/agdns-bench
-          git checkout -- main.blood
-          ls -l bin/agdns bin/agdns-bench
-
-      - name: Start the mock AdGuard DNS API (HTTPS, TLS 1.3)
-        run: |
-          tls="$RUNNER_TEMP/bench-tls"
-          scripts/bench-api-setup.sh "$tls"
-          nohup python3 scripts/bench_mock_api.py "$tls/leaf.crt" "$tls/leaf.key" 8443 >"$RUNNER_TEMP/mock.log" 2>&1 &
-          for _ in $(seq 1 30); do
-            if curl -s -o /dev/null --cacert "$tls/ca.crt" https://agdns-mock.test:8443/; then break; fi
-            sleep 1
-          done
-          curl -s -o /dev/null -w 'unauthenticated probe: %{http_code}\n' --cacert "$tls/ca.crt" https://agdns-mock.test:8443/
-          cat "$RUNNER_TEMP/mock.log"
-
-      - name: Compare the two implementations
-        run: |
-          chmod +x bin/agdns bin/agdns-bench
-          python3 --version
-          python3 scripts/compare.py bin/agdns --bench-binary bin/agdns-bench \
-            --api-url https://agdns-mock.test:8443 --runs 60 --api-runs 10 > compare-output.txt
-          cat compare-output.txt >> "$GITHUB_STEP_SUMMARY"
-          # Also publish the report as a notice annotation, so it can be read through the checks API.
-          msg="$(sed -e 's/%/%25/g' -e 's/$/%0A/' compare-output.txt | tr -d '\n')"
-          echo "::notice title=Python vs Blood::${msg}"
-
-      - name: Upload the comparison
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: python-vs-blood
-          path: benchmark-results.md
           if-no-files-found: error
 
   workflows:
