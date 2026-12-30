@@ -70,22 +70,23 @@ jobs:
         env:
           BLOOD_NO_RELR: "1"
         run: |
-          scripts/ci-run.sh blood build --release -o agdns
-          file agdns
-          ls -l agdns
+          mkdir -p bin
+          scripts/ci-run.sh blood build --release -o bin/agdns
+          file bin/agdns
+          ls -l bin/agdns
 
       - name: Smoke test
         run: |
-          env AGDNS_CONFIG_DIR="$RUNNER_TEMP/agdns-smoke" ./agdns config show
-          env AGDNS_CONFIG_DIR="$RUNNER_TEMP/agdns-smoke" ./agdns config set-url https://example.invalid/
-          env AGDNS_CONFIG_DIR="$RUNNER_TEMP/agdns-smoke" ./agdns config show --format json
-          env AGDNS_CONFIG_DIR="$RUNNER_TEMP/agdns-smoke" ./agdns devices; test $? -eq 1
+          env AGDNS_CONFIG_DIR="$RUNNER_TEMP/agdns-smoke" bin/agdns config show
+          env AGDNS_CONFIG_DIR="$RUNNER_TEMP/agdns-smoke" bin/agdns config set-url https://example.invalid/
+          env AGDNS_CONFIG_DIR="$RUNNER_TEMP/agdns-smoke" bin/agdns config show --format json
+          env AGDNS_CONFIG_DIR="$RUNNER_TEMP/agdns-smoke" bin/agdns devices; test $? -eq 1
 
       - name: Upload the binary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: agdns-linux-x86_64
-          path: agdns
+          path: bin/agdns
           if-no-files-found: error
 
   analyse:
