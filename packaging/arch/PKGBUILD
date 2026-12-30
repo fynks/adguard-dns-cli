@@ -2,8 +2,8 @@
 # AdGuard DNS API command-line client, written in Blood (https://blood-lang.org/).
 #
 # Blood 0.0.27 is installed from its release archive, offline. The archive, its checksum list and the
-# installer are checked against the SHA-256 values below before use. The project source is SKIP until
-# v2.0.0 is tagged; then run `updpkgsums` and pin its checksum.
+# installer are checked against the SHA-256 values below before use. The project source is pinned to the
+# 2.0.0 tag archive (GitHub tags have no 'v' prefix in this repository).
 pkgname=agdns-cli
 pkgver=2.0.0
 pkgrel=1
@@ -18,13 +18,13 @@ options=('!lto' '!debug')
 _blood=0.0.27
 _src="adguard-dns-cli-$pkgver"
 source=(
-  "$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz"
+  "$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$pkgver.tar.gz"
   "blood-$_blood-linux-x86_64.tar.gz::https://github.com/anomalyco/blood/releases/download/v$_blood/blood-$_blood-linux-x86_64.tar.gz"
   "blood-SHA256SUMS-$_blood.txt::https://github.com/anomalyco/blood/releases/download/v$_blood/SHA256SUMS.txt"
   "blood-install-$_blood.sh::https://raw.githubusercontent.com/anomalyco/blood/v$_blood/tools/install/install.sh"
 )
 sha256sums=(
-  'SKIP'
+  '304d9d7ba62889ab8e02e79bc8499d9c77ca95ce89f03155acb4389ecb3e3789'
   'cf8ed8424b7a6bf28425c3464ba9f4d4c005bd0a3c424a14df612ece0e28878a'
   '7601c4ded26900f8f0223a9a6fa65b8d715552dbe40bd9b4fd11b62ae6e5ca65'
   '29e42b571c5a519500dd65a94a285d20ade25f9a953f78c935f139309b526251'
