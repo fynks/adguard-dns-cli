@@ -203,13 +203,16 @@ pub struct ConfigView {
 }
 
 /// Turn terminal echo on or off for the controlling terminal. Returns false when the terminal cannot be changed.
-priv fn set_echo(on: bool) -> bool needs { std.sys.Process } {
+priv fn set_echo(on: bool) -> bool needs { std.sys.Process, std.sys.Stdio } {
     let script = if on { "stty echo </dev/tty 2>/dev/null" } else { "stty -echo </dev/tty 2>/dev/null" }
     try {
         std.sys.Process.run(std.sys.argv_command(["sh", "-c", script]))?
         true
     } catch {
-        other => false,
+        other => {
+            std.sys.Stdio.eprintln("warning: could not change terminal echo (is /dev/tty available?)")
+            false
+        },
     }
 }
 
@@ -223,7 +226,10 @@ priv fn read_line(hidden: bool) -> str needs { std.sys.Stdio, std.sys.Process } 
         std.sys.Stdio.read_in_max(mut buf, 4096u64)?
         true
     } catch {
-        other => false,
+        other => {
+            std.sys.Stdio.eprintln("warning: standard input could not be read")
+            false
+        },
     }
     if echo_off {
         set_echo(true)
@@ -475,7 +481,7 @@ pub fn cmd_blocked(cli: Cli, api: ApiClient, now_ms: i64) needs { http.Client, s
     if json {
         let closing = if acc.total > 0 { "\n  ]" } else { "]" }
         let summary = if cli.summary {
-            ",\n  \"summary\": {\"total\": ${acc.total}, \"by_category\": ${pairs_json(acc.categories.view_of())}, \"by_domain\": ${pairs_json(top_domains(acc.domains.clone(), acc.domains.len()).view_of())}}"
+            ",\n  \"summary\": {\"total\": ${acc.total}, \"by_category\": ${pairs_json(acc.categories.view_of())}, \"by_domain\": ${pairs_json(top_domains(acc.domains, acc.domains.len()).view_of())}}"
         } else { "" }
         line("$closing,")?
         line("  \"count\": ${acc.total}$summary")?
