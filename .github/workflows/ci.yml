@@ -131,12 +131,12 @@ jobs:
           if-no-files-found: error
 
   benchmark:
-    name: Python vs Blood (speed, memory, size)
+    name: Python vs Blood (offline, API path against a local mock)
     # Manual only: the comparison is refreshed on request, not on every push.
     if: github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -149,11 +149,48 @@ jobs:
           name: agdns-linux-x86_64
           path: bin
 
+      - name: Set up the Blood toolchain
+        uses: ./.github/actions/setup-toolchain
+        with:
+          install-bandage: "false"
+          cache-key: ${{ hashFiles('package.blood', 'package.lock', '**/*.blood') }}
+
+      - name: Build the benchmark variant of Blood
+        # Same source, one change: the transport policy allows the loopback address, so the client
+        # can reach the local mock. The shipped binary keeps the fail-closed default.
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("main.blood")
+          s = p.read_text(encoding="utf-8")
+          old = "provide { http.Client.Host, tls.Unaudited } {"
+          new = ("provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, "
+                 "http.Client.Reactor(http.ClientReactorConfig { allow_private_ips: true }), tls.Unaudited } {")
+          assert s.count(old) == 1, "provide line not found"
+          p.write_text(s.replace(old, new), encoding="utf-8")
+          PY
+          scripts/ci-run.sh blood build --release --lto thin --opt 3 -o bin/agdns-bench
+          git checkout -- main.blood
+          ls -l bin/agdns bin/agdns-bench
+
+      - name: Start the mock AdGuard DNS API (HTTPS, TLS 1.3)
+        run: |
+          tls="$RUNNER_TEMP/bench-tls"
+          scripts/bench-api-setup.sh "$tls"
+          nohup python3 scripts/bench_mock_api.py "$tls/leaf.crt" "$tls/leaf.key" 8443 >"$RUNNER_TEMP/mock.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -s -o /dev/null --cacert "$tls/ca.crt" https://agdns-mock.test:8443/; then break; fi
+            sleep 1
+          done
+          curl -s -o /dev/null -w 'unauthenticated probe: %{http_code}\n' --cacert "$tls/ca.crt" https://agdns-mock.test:8443/
+          cat "$RUNNER_TEMP/mock.log"
+
       - name: Compare the two implementations
         run: |
-          chmod +x bin/agdns
+          chmod +x bin/agdns bin/agdns-bench
           python3 --version
-          python3 scripts/compare.py bin/agdns 60 > compare-output.txt
+          python3 scripts/compare.py bin/agdns --bench-binary bin/agdns-bench \
+            --api-url https://agdns-mock.test:8443 --runs 60 --api-runs 10 > compare-output.txt
           cat compare-output.txt >> "$GITHUB_STEP_SUMMARY"
           # Also publish the report as a notice annotation, so it can be read through the checks API.
           msg="$(sed -e 's/%/%25/g' -e 's/$/%0A/' compare-output.txt | tr -d '\n')"
