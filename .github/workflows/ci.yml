@@ -110,8 +110,10 @@ jobs:
       - name: Stage the source archive where makepkg looks for it
         run: |
           mkdir -p /srcdest
-          git -c safe.directory='*' archive --format=tar.gz --prefix=adguard-dns-cli-2.0.0/ \
-            -o /srcdest/agdns-cli-2.0.0.tar.gz HEAD
+          # The working tree of this checkout, packed under the same top directory a GitHub tag archive has.
+          tar -czf /srcdest/agdns-cli-2.0.0.tar.gz --exclude=./.git --exclude=./bin \
+            --transform 's,^\.,adguard-dns-cli-2.0.0,' -C "$GITHUB_WORKSPACE" .
+          tar -tzf /srcdest/agdns-cli-2.0.0.tar.gz | head -3
           chown -R builder:builder /srcdest
 
       - name: Build the package with makepkg
@@ -149,4 +151,4 @@ jobs:
           "$RUNNER_TEMP/zizmor-env/bin/zizmor" --version
 
       - name: Audit the workflows and composite actions
-        run: "$RUNNER_TEMP/zizmor-env/bin/zizmor --offline --min-severity medium .github/workflows .github/actions"
+        run: scripts/ci-run.sh "$RUNNER_TEMP/zizmor-env/bin/zizmor" --offline --min-severity medium .github/workflows .github/actions
