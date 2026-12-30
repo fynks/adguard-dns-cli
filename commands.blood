@@ -451,7 +451,7 @@ pub fn cmd_blocklist(q: BlocklistQuery, account: str, now_ms: i64) needs { http.
     let cursor: Option<str> = .None
     while true {
         let params: Vec<(str, str)> = [("time_from_millis", "${from}"), ("time_to_millis", "${to}"), ("limit", "${q.page_size}")]
-        for id in ids.clone() { params.push(("devices", id)) }
+        for id in ids.clone() { params.push(("devices", id.clone())) }
         if cursor is .Some(c) { params.push(("cursor", c.clone())) }
         let page = fetch_json(api.clone(), "/oapi/v1/stats/domains", params)?
         let stats = elements(page.clone(), "stats")
