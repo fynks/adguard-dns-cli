@@ -144,7 +144,7 @@ jobs:
           cp -r packaging/arch /home/builder/pkg
           chown -R builder:builder /home/builder/pkg
           # --nodeps: the makedepends are installed above. --cleanbuild: never reuse an old source tree.
-          su builder -c 'cd /home/builder/pkg && SRCDEST=/home/builder/srccache PKGDEST=/home/builder/out makepkg --noconfirm --nodeps --cleanbuild --skippgpcheck'
+          scripts/ci-run.sh su builder -c 'cd /home/builder/pkg && SRCDEST=/home/builder/srccache PKGDEST=/home/builder/out makepkg --noconfirm --nodeps --cleanbuild --skippgpcheck'
 
       - name: Upload the Arch package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
