@@ -34,23 +34,10 @@ jobs:
         with:
           node-version: "26"
 
-      - name: Install Clang and lld (Blood needs Clang 16+)
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -yq --no-install-recommends clang lld
-          clang --version
-          ld.lld --version
-
-      - name: Install Blood ${{ env.BLOOD_VERSION }}
-        run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/install.sh" "https://raw.githubusercontent.com/anomalyco/blood/v${BLOOD_VERSION}/tools/install/install.sh"
-          sh "$RUNNER_TEMP/install.sh"
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-
-      - name: Check the Blood version
-        run: |
-          blood --version
-          blood --version | grep -F "$BLOOD_VERSION"
+      - name: Set up the Blood toolchain
+        uses: ./.github/actions/setup-toolchain
+        with:
+          install-bandage: "false"
 
       - name: Lock and fetch packages
         run: |

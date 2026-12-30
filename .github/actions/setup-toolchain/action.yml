@@ -1,0 +1,58 @@
+name: Set up the Blood toolchain
+description: Installs clang and lld, the pinned Blood release (checked against its version), and optionally bandage (SHA-256 verified).
+inputs:
+  blood-version:
+    description: Blood release, without the leading v.
+    required: false
+    default: "0.0.27"
+  bandage-version:
+    description: anveld-dev/bandage release tag.
+    required: false
+    default: "v0.3.0"
+  install-bandage:
+    description: Whether to install bandage.
+    required: false
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - name: Install clang and lld (Blood needs Clang 16+)
+      shell: bash
+      run: |
+        sudo apt-get update -q
+        sudo apt-get install -yq --no-install-recommends clang lld
+        clang --version
+        ld.lld --version
+
+    - name: Install Blood ${{ inputs.blood-version }}
+      shell: bash
+      env:
+        BLOOD_VERSION: ${{ inputs.blood-version }}
+      run: |
+        curl -fsSL --retry 3 -o "$RUNNER_TEMP/blood-install.sh" \
+          "https://raw.githubusercontent.com/anomalyco/blood/v${BLOOD_VERSION}/tools/install/install.sh"
+        sh "$RUNNER_TEMP/blood-install.sh"
+        echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+    - name: Check the Blood version
+      shell: bash
+      env:
+        BLOOD_VERSION: ${{ inputs.blood-version }}
+      run: |
+        "$HOME/.blood/bin/blood" --version
+        "$HOME/.blood/bin/blood" --version | grep -F "$BLOOD_VERSION"
+
+    - name: Install bandage
+      if: inputs.install-bandage == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        BANDAGE_VERSION: ${{ inputs.bandage-version }}
+      run: |
+        gh release download "$BANDAGE_VERSION" --repo anveld-dev/bandage \
+          --pattern 'bandage-linux-x86_64.tar.gz' --pattern 'SHA256SUMS' --dir "$RUNNER_TEMP/bandage"
+        cd "$RUNNER_TEMP/bandage"
+        grep ' bandage-linux-x86_64.tar.gz$' SHA256SUMS | sha256sum -c -
+        tar -xzf bandage-linux-x86_64.tar.gz
+        sudo install -m 0755 bandage /usr/local/bin/bandage
+        bandage --version
