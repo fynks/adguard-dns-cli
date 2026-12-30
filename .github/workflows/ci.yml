@@ -117,13 +117,12 @@ jobs:
           pacman -Syu --noconfirm --needed base-devel git clang lld
           useradd -m builder
 
-      - name: Restore the Blood compile cache and the downloaded Blood files
+      # Only Blood's compile cache: caching the 142 MB Blood download cost more to save and restore than it saved.
+      - name: Restore the Blood compile cache
         if: steps.package.outputs.cache-hit != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            /home/builder/.cache/blood
-            /home/builder/srccache
+          path: /home/builder/.cache/blood
           key: arch-blood-2ae190ae-${{ hashFiles('packaging/arch/PKGBUILD', 'package.blood', 'package.lock', '**/*.blood') }}
           restore-keys: |
             arch-blood-2ae190ae-
