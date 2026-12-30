@@ -49,14 +49,14 @@ priv fn split_option(arg: str) -> (str, str, bool) {
     if !arg.starts_with("--") { return (arg.clone(), "", false) }
     let b: [u8] = arg
     for i in 0..b.len() {
-        if b[i] == '=' { return (arg[0..i].to_owned(), arg[i + 1..b.len()].to_owned(), true) }
+        if b[i] == '=' { return (arg[0..i].clone(), arg[i + 1..b.len()].clone(), true) }
     }
     (arg.clone(), "", false)
 }
 
 /// The value for option `name`: the inline `=value` when given, otherwise the next argument.
 priv fn option_value(argv: [str], at: u64, name: str, inline: bool, value: str) -> str fails { AppError } {
-    if inline { return value }
+    if inline { return value.clone() }
     if at >= argv.len() { fail AppError.Usage { message: "$name needs a value." } }
     argv[at].clone()
 }
@@ -256,7 +256,7 @@ priv fn bump(mut pairs: Vec<(str, u64)>, key: str) {
             return
         }
     }
-    pairs.push((key, 1))
+    pairs.push((key.clone(), 1))
 }
 
 /// The `count` most frequent domains, most frequent first; ties sort by name.
@@ -266,15 +266,20 @@ pub fn top_domains(domains: Map<str, u64>, count: u64) -> Vec<(str, u64)> {
     for i in 0..keys.len() {
         pairs.push((keys[i].clone(), domains.lookup(keys[i].clone()) ?? 0))
     }
+    let taken: Vec<bool> = []
+    for _ in 0..pairs.len() { taken.push(false) }
     let out: Vec<(str, u64)> = []
-    while out.len() < count && pairs.len() > 0 {
-        let best: u64 = 0
-        for i in 1..pairs.len() {
-            if pairs[i].1 > pairs[best].1 || (pairs[i].1 == pairs[best].1 && pairs[i].0 < pairs[best].0) {
-                best = i
+    while (out.len() as u64) < count && out.len() < pairs.len() {
+        let best: i64 = -1
+        for i in 0..pairs.len() {
+            if taken[i] { continue }
+            if best < 0 || pairs[i].1 > pairs[best as u64].1 || (pairs[i].1 == pairs[best as u64].1 && pairs[i].0 < pairs[best as u64].0) {
+                best = i as i64
             }
         }
-        out.push(pairs.remove(best))
+        if best < 0 { break }
+        taken[best as u64] = true
+        out.push(pairs[best as u64].clone())
     }
     out
 }

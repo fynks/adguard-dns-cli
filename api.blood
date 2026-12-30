@@ -166,7 +166,7 @@ priv fn request_options(api: ApiClient) -> http.RequestOptions {
         ("User-Agent", "agdns-cli/2.0"),
     ]
     if api.account_id.len() > 0 {
-        headers.push(("X-Account-Id", api.account_id))
+        headers.push(("X-Account-Id", api.account_id.clone()))
     }
     http.RequestOptions { headers }
 }
@@ -220,7 +220,7 @@ pub fn list_devices(api: ApiClient, search: str) -> Vec<Device> needs { http.Cli
         if search.len() > 0 { params.push(("search", search)) }
         if cursor.len() > 0 { params.push(("cursor", cursor)) }
         let page: DevicePage = get_json<DevicePage>(api, "/oapi/v2/devices", params)?
-        for device in page.items { out.push(device) }
+        for device in page.items { out.push(device.clone()) }
         cursor = page.navigation.next.page_cursor
         if cursor.len() == 0 || !seen.insert(cursor.clone()) { more = false }
     }

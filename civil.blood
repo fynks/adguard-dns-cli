@@ -154,8 +154,8 @@ test "timestamps honour fractions and offsets" {
 }
 
 test "impossible dates are refused" {
-    assert parse_time_millis("2026-02-30") is .Err(_)
-    assert parse_time_millis("nonsense") is .Err(_)
+    assert (try parse_time_millis("2026-02-30")) is .Err(_)
+    assert (try parse_time_millis("nonsense")) is .Err(_)
 }
 
 test "format_millis prints UTC" {
