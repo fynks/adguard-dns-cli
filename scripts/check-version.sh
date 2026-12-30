@@ -9,5 +9,10 @@ if [ -z "$want" ]; then echo "no version in package.blood"; exit 1; fi
 if [ "$const" != "$want" ]; then echo "args.blood VERSION is '$const', package.blood has '$want'"; status=1; fi
 if [ "$pkgbuild" != "$want" ]; then echo "packaging/arch/PKGBUILD pkgver is '$pkgbuild', package.blood has '$want'"; status=1; fi
 if ! grep -q "pub const HELP: str = \"agdns $want - " args.blood; then echo "the HELP text in args.blood does not start with 'agdns $want'"; status=1; fi
+blood="$(sed -n 's/^ *toolchain: "\([^"]*\)".*/\1/p' package.blood)"
+if [ -z "$blood" ] || ! grep -Fxq "_blood=$blood" packaging/arch/PKGBUILD ||
+   ! grep -Fxq "    default: \"$blood\"" .github/actions/setup-toolchain/action.yml; then
+  echo "Blood toolchain mismatch between package.blood, CI and PKGBUILD"; status=1
+fi
 if [ "$status" -eq 0 ]; then echo "version $want is consistent"; fi
 exit "$status"

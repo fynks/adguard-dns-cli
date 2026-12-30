@@ -7,7 +7,7 @@ inputs:
   blood-version:
     description: Blood release, without the leading v.
     required: false
-    default: "0.0.27"
+    default: "0.0.28"
   bandage-version:
     description: anveld-dev/bandage release tag.
     required: false

@@ -1,34 +1,45 @@
 # Maintainer: fynks
 # AdGuard DNS API command-line client, written in Blood (https://blood-lang.org/).
 #
-# Blood 0.0.27 is installed from its release archive, offline. The archive, its checksum list and the
+# Blood 0.0.28 is installed from its release archive, offline. The archive, its checksum list and the
 # installer are checked against the SHA-256 values below before use. The project source is pinned to the
 # 2.0.0 tag archive (GitHub tags have no 'v' prefix in this repository).
 pkgname=agdns-cli
 pkgver=2.0.0
-pkgrel=1
+pkgrel=2
 pkgdesc='Command-line client for the AdGuard DNS API, written in Blood'
 arch=('x86_64')
 url='https://github.com/fynks/adguard-dns-cli'
 license=('MIT')
 depends=('glibc')
-makedepends=('clang' 'git' 'lld')
+makedepends=('clang' 'git' 'lld' 'patch')
 # No split debug package for a CLI, so skip the debugedit pass.
 options=('!lto' '!debug')
-_blood=0.0.27
+_blood=0.0.28
 _src="adguard-dns-cli-$pkgver"
 source=(
+  "blood-$_blood.patch"
   "$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$pkgver.tar.gz"
   "blood-$_blood-linux-x86_64.tar.gz::https://github.com/anomalyco/blood/releases/download/v$_blood/blood-$_blood-linux-x86_64.tar.gz"
   "blood-SHA256SUMS-$_blood.txt::https://github.com/anomalyco/blood/releases/download/v$_blood/SHA256SUMS.txt"
   "blood-install-$_blood.sh::https://raw.githubusercontent.com/anomalyco/blood/v$_blood/tools/install/install.sh"
 )
 sha256sums=(
+  'fae1b9b8c52b5395b6d92517ec4fdb4e6f100ca535f8b51689cc0c649ec8b5d6'
   '304d9d7ba62889ab8e02e79bc8499d9c77ca95ce89f03155acb4389ecb3e3789'
-  'cf8ed8424b7a6bf28425c3464ba9f4d4c005bd0a3c424a14df612ece0e28878a'
-  '7601c4ded26900f8f0223a9a6fa65b8d715552dbe40bd9b4fd11b62ae6e5ca65'
+  '6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b'
+  '4aeba791cf32f29ca111e3b9774d04d0cbb91a7f79244fd4e271384c8a890150'
   '29e42b571c5a519500dd65a94a285d20ade25f9a953f78c935f139309b526251'
 )
+
+prepare() {
+  cd "$srcdir/$_src"
+  # The published 2.0.0 source predates this upgrade; CI stages the updated checkout.
+  if grep -q 'toolchain: "0.0.27"' package.blood; then
+    patch -Np1 < "$srcdir/blood-$_blood.patch" || return 1
+  fi
+  grep -Fq "toolchain: \"$_blood\"" package.blood
+}
 
 build() {
   local blood_root="$srcdir/blood-root"
