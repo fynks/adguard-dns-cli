@@ -6,11 +6,11 @@ fn dispatch(argv: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys
     let inv = parse_args(argv)?
     let now_ms = std.time.wall_ns() / 1000000
     match inv.command {
-        .Login { verify } => cmd_login(verify, inv.account.clone())?,
+        .Login { verify } => cmd_login(verify, inv.account)?,
         .Config { action } => cmd_config(action)?,
-        .Devices { search, format } => cmd_devices(search, format, inv.account.clone())?,
-        .Blocked { query } => cmd_blocked(query, inv.account.clone(), now_ms)?,
-        .Blocklist { query } => cmd_blocklist(query, inv.account.clone(), now_ms)?,
+        .Devices { search, format } => cmd_devices(search, format, inv.account)?,
+        .Blocked { query } => cmd_blocked(query, inv.account, now_ms)?,
+        .Blocklist { query } => cmd_blocklist(query, inv.account, now_ms)?,
     }
 }
 

@@ -114,7 +114,7 @@ pub fn blocked_statuses() -> Vec<Status> {
 /// The status named `text`, if the API knows it.
 pub fn status_of(text: str) -> Option<Status> {
     for s in all_statuses() {
-        if status_name(s.clone()) == text { return .Some(s) }
+        if status_name(s) == text { return .Some(s) }
     }
     .None
 }
@@ -156,11 +156,6 @@ priv fn set_option(mut o: Options, name: str, value: str) fails { AppError } {
     }
 }
 
-/// `value` as an optional: empty text is absent.
-priv fn present(value: str) -> Option<str> {
-    if value.len() == 0 { .None } else { .Some(value.clone()) }
-}
-
 /// Parse the command line (without the program name). Options may come before or after the command.
 pub fn parse_args(argv: [str]) -> Invocation fails { AppError } {
     let o = Options {}
@@ -193,7 +188,7 @@ pub fn parse_args(argv: [str]) -> Invocation fails { AppError } {
     let word = words[0].clone()
     let rest: Vec<str> = []
     for k in 1..words.len() { rest.push(words[k].clone()) }
-    let span = Span { days: o.days, since: present(o.since.clone()), until: present(o.until.clone()) }
+    let span = Span { days: o.days, since: non_empty(o.since.clone()), until: non_empty(o.until.clone()) }
     let max: Option<u64> = if o.max_records < 0 { .None } else { .Some(o.max_records.to_u64()) }
     let command = if word == "login" {
         Command.Login { verify: o.verify }
@@ -232,7 +227,7 @@ priv fn config_action(rest: Vec<str>, format: Format) -> ConfigAction fails { Ap
     } else if action == "clear-key" {
         ConfigAction.ClearKey
     } else if action == "show" {
-        ConfigAction.Show { format: format.clone() }
+        ConfigAction.Show { format: format }
     } else {
         fail AppError.Usage { message: "Usage: agdns config set-key|set-url|clear-key|show" }
     }

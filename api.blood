@@ -82,7 +82,7 @@ pub fn text_of(v: std.json.Value, key: str) -> str {
 /// A whole-number member, or 0 when it is absent or not a number.
 pub fn int_of(v: std.json.Value, key: str) -> i64 {
     match member(v, key) {
-        .Number { value } => std.num.parse_i64(value.text.clone()) ?? 0,
+        .Number { value } => std.num.parse_i64(value.text) ?? 0,
         .Null | .Bool { .. } | .Str { .. } | .List { .. } | .Object { .. } => 0,
     }
 }
@@ -110,25 +110,25 @@ pub fn elements(v: std.json.Value, key: str) -> Vec<std.json.Value> {
 /// A device from its JSON object.
 pub fn device_of(v: std.json.Value) -> Device {
     Device {
-        id: text_of(v.clone(), "id"),
-        name: text_of(v.clone(), "name"),
-        dns_server_id: text_of(v.clone(), "dns_server_id"),
+        id: text_of(v, "id"),
+        name: text_of(v, "name"),
+        dns_server_id: text_of(v, "dns_server_id"),
         device_type: text_of(v, "device_type"),
     }
 }
 
 /// A query-log entry from its JSON object.
 pub fn query_item_of(v: std.json.Value) -> QueryLogItem {
-    let info = member(v.clone(), "filtering_info")
+    let info = member(v, "filtering_info")
     QueryLogItem {
-        time_millis: int_of(v.clone(), "time_millis"),
-        domain: text_of(v.clone(), "domain"),
-        device_id: text_of(v.clone(), "device_id"),
+        time_millis: int_of(v, "time_millis"),
+        domain: text_of(v, "domain"),
+        device_id: text_of(v, "device_id"),
         category_type: text_of(v, "category_type"),
         filtering_info: FilteringInfo {
-            filtering_status: text_of(info.clone(), "filtering_status"),
-            filter_rule: text_of(info.clone(), "filter_rule"),
-            filtering_category_id: text_of(info.clone(), "filtering_category_id"),
+            filtering_status: text_of(info, "filtering_status"),
+            filter_rule: text_of(info, "filter_rule"),
+            filtering_category_id: text_of(info, "filtering_category_id"),
             blocked_service_id: text_of(info, "blocked_service_id"),
         },
     }
@@ -136,11 +136,11 @@ pub fn query_item_of(v: std.json.Value) -> QueryLogItem {
 
 /// A per-domain statistic from its JSON object.
 pub fn domain_stat_of(v: std.json.Value) -> DomainStat {
-    let value = member(v.clone(), "value")
+    let value = member(v, "value")
     DomainStat {
         domain: text_of(v, "domain"),
-        queries: int_of(value.clone(), "queries"),
-        blocked: int_of(value.clone(), "blocked"),
+        queries: int_of(value, "queries"),
+        blocked: int_of(value, "blocked"),
         companies: int_of(value, "companies"),
     }
 }
@@ -170,7 +170,7 @@ pub fn page_after(style: CursorStyle, page: std.json.Value) -> Option<str> {
 }
 
 /// `.Some(text)` unless `text` is empty.
-priv fn non_empty(text: str) -> Option<str> {
+pub fn non_empty(text: str) -> Option<str> {
     if text.len() == 0 { .None } else { .Some(text.clone()) }
 }
 
@@ -264,7 +264,7 @@ pub fn fetch_json(api: Api, path: str, params: Vec<(str, str)>) -> std.json.Valu
     let last: str = "Could not reach the AdGuard DNS API."
     let n: u64 = 0
     while n < MAX_ATTEMPTS {
-        match attempt(api.clone(), url.clone(), path.clone(), n) {
+        match attempt(api, url, path, n) {
             .Done { value } => return value,
             .Fail { status, message } => fail AppError.Api { status: status, message: message },
             .Retry { wait, message } => {
@@ -289,7 +289,7 @@ test "without a current page the last cursor is followed" {
 
 test "null and missing members read as empty values" {
     let page = std.json.decode_value_bytes("{\"items\":[{\"id\":\"d1\",\"name\":null}],\"navigation\":null}", std.json.MAX_VALUE_DEPTH)?
-    let items = elements(page.clone(), "items")
+    let items = elements(page, "items")
     assert items.len() == 1
     let d = device_of(items[0].clone())
     assert d.id == "d1"
