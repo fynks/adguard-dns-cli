@@ -151,7 +151,7 @@ jobs:
           python-version: "3.12"
 
       - name: Run the unit tests
-        run: python3 -m unittest discover -s tests -t . -v
+        run: scripts/ci-run.sh python3 -m unittest discover -s tests -t . -v
 
   benchmark:
     name: Python vs Blood (speed, memory, size)
