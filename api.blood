@@ -174,19 +174,19 @@ pub struct WireStatsPage {
 /// A device from the wire, with empty strings for absent values.
 pub fn device_of(w: WireDevice) -> Device {
     Device {
-        id: w.id ?? "",
-        name: w.name ?? "",
-        dns_server_id: w.dns_server_id ?? "",
-        device_type: w.device_type ?? "",
+        id: w.id.clone() ?? "",
+        name: w.name.clone() ?? "",
+        dns_server_id: w.dns_server_id.clone() ?? "",
+        device_type: w.device_type.clone() ?? "",
     }
 }
 
 /// The `navigation` block from the wire; an empty cursor when there is no next page.
 pub fn navigation_of(w: Option<WireNavigation>) -> Navigation {
     let cursor: str = ""
-    if w is .Some(nav) {
-        if nav.next is .Some(next) {
-            cursor = next.page_cursor ?? ""
+    if w.clone() is .Some(nav) {
+        if nav.next.clone() is .Some(next) {
+            cursor = next.page_cursor.clone() ?? ""
         }
     }
     Navigation { next: NextCursor { page_cursor: cursor } }
@@ -195,28 +195,28 @@ pub fn navigation_of(w: Option<WireNavigation>) -> Navigation {
 /// A device page from the wire.
 pub fn device_page_of(w: WireDevicePage) -> DevicePage {
     let items: Vec<Device> = []
-    if w.items is .Some(list) {
+    if w.items.clone() is .Some(list) {
         for i in 0..list.len() { items.push(device_of(list[i].clone())) }
     }
-    DevicePage { items: items, navigation: navigation_of(w.navigation) }
+    DevicePage { items: items, navigation: navigation_of(w.navigation.clone()) }
 }
 
 /// A query-log entry from the wire.
 pub fn query_item_of(w: WireQueryLogItem) -> QueryLogItem {
     let info = FilteringInfo {}
-    if w.filtering_info is .Some(f) {
+    if w.filtering_info.clone() is .Some(f) {
         info = FilteringInfo {
-            filtering_status: f.filtering_status ?? "",
-            filter_rule: f.filter_rule ?? "",
-            filtering_category_id: f.filtering_category_id ?? "",
-            blocked_service_id: f.blocked_service_id ?? "",
+            filtering_status: f.filtering_status.clone() ?? "",
+            filter_rule: f.filter_rule.clone() ?? "",
+            filtering_category_id: f.filtering_category_id.clone() ?? "",
+            blocked_service_id: f.blocked_service_id.clone() ?? "",
         }
     }
     QueryLogItem {
-        time_millis: w.time_millis ?? 0,
-        domain: w.domain ?? "",
-        device_id: w.device_id ?? "",
-        category_type: w.category_type ?? "",
+        time_millis: w.time_millis.clone() ?? 0,
+        domain: w.domain.clone() ?? "",
+        device_id: w.device_id.clone() ?? "",
+        category_type: w.category_type.clone() ?? "",
         filtering_info: info,
     }
 }
@@ -224,20 +224,20 @@ pub fn query_item_of(w: WireQueryLogItem) -> QueryLogItem {
 /// A page descriptor from the wire.
 pub fn page_descriptor_of(w: WirePageDescriptor) -> PageDescriptor {
     PageDescriptor {
-        page_number: w.page_number ?? 0,
-        page_cursor: w.page_cursor ?? "",
-        current: w.current ?? false,
+        page_number: w.page_number.clone() ?? 0,
+        page_cursor: w.page_cursor.clone() ?? "",
+        current: w.current.clone() ?? false,
     }
 }
 
 /// A query-log page from the wire.
 pub fn query_page_of(w: WireQueryLogPage) -> QueryLogPage {
     let items: Vec<QueryLogItem> = []
-    if w.items is .Some(list) {
+    if w.items.clone() is .Some(list) {
         for i in 0..list.len() { items.push(query_item_of(list[i].clone())) }
     }
     let pages: Vec<PageDescriptor> = []
-    if w.pages is .Some(list) {
+    if w.pages.clone() is .Some(list) {
         for i in 0..list.len() { pages.push(page_descriptor_of(list[i].clone())) }
     }
     QueryLogPage { items: items, pages: pages }
@@ -246,23 +246,23 @@ pub fn query_page_of(w: WireQueryLogPage) -> QueryLogPage {
 /// A per-domain statistic from the wire.
 pub fn domain_stat_of(w: WireDomainStat) -> DomainStat {
     let value = DomainValue { queries: 0, blocked: 0, companies: 0 }
-    if w.value is .Some(v) {
+    if w.value.clone() is .Some(v) {
         value = DomainValue {
-            queries: v.queries ?? 0,
-            blocked: v.blocked ?? 0,
-            companies: v.companies ?? 0,
+            queries: v.queries.clone() ?? 0,
+            blocked: v.blocked.clone() ?? 0,
+            companies: v.companies.clone() ?? 0,
         }
     }
-    DomainStat { domain: w.domain ?? "", value: value }
+    DomainStat { domain: w.domain.clone() ?? "", value: value }
 }
 
 /// A statistics page from the wire.
 pub fn stats_page_of(w: WireStatsPage) -> StatsPage {
     let stats: Vec<DomainStat> = []
-    if w.stats is .Some(list) {
+    if w.stats.clone() is .Some(list) {
         for i in 0..list.len() { stats.push(domain_stat_of(list[i].clone())) }
     }
-    StatsPage { stats: stats, navigation: navigation_of(w.navigation) }
+    StatsPage { stats: stats, navigation: navigation_of(w.navigation.clone()) }
 }
 
 /// Connection settings for one command.
