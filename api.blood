@@ -90,10 +90,12 @@ pub fn bool_of(v: std.json.Value, key: str) -> bool {
     }
 }
 
-/// The elements of a list member; none when it is absent or not a list.
+/// The elements of a list member; none when it is absent or not a list. The list is borrowed, so only
+/// the elements are copied, once each.
 pub fn elements(v: std.json.Value, key: str) -> Vec<std.json.Value> {
     let out: Vec<std.json.Value> = []
-    match member(v, key) {
+    let .Some(found) = std.json.Value.get_view(v, key) else { return out }
+    match found {
         .List { items } => {
             for i in 0..items.len() { out.push(items.get(i).clone()) }
         },
@@ -102,8 +104,8 @@ pub fn elements(v: std.json.Value, key: str) -> Vec<std.json.Value> {
     out
 }
 
-/// A device from its JSON object.
-pub fn device_of(v: std.json.Value) -> Device {
+/// A device from its JSON object. Takes ownership, so `raw` keeps the object without a copy.
+pub fn device_of(move v: std.json.Value) -> Device {
     Device {
         id: text_of(v, "id"),
         name: text_of(v, "name"),
@@ -113,8 +115,8 @@ pub fn device_of(v: std.json.Value) -> Device {
     }
 }
 
-/// A query-log entry from its JSON object.
-pub fn query_item_of(v: std.json.Value) -> QueryLogItem {
+/// A query-log entry from its JSON object. Takes ownership, so `raw` keeps the object without a copy.
+pub fn query_item_of(move v: std.json.Value) -> QueryLogItem {
     let info = member(v, "filtering_info")
     QueryLogItem {
         time_millis: int_of(v, "time_millis"),

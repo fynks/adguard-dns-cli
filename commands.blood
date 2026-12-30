@@ -63,7 +63,8 @@ pub fn list_devices(api: Api, search: str) -> Vec<Device> needs { http.Client, s
         if search.len() > 0 { params.push(("search", search.clone())) }
         if cursor is .Some(c) { params.push(("cursor", c.clone())) }
         let page = fetch_json(api, "/oapi/v2/devices", params)?
-        for d in elements(page, "items") { out.push(device_of(d)) }
+        let found = elements(page, "items")
+        for d in move found { out.push(device_of(move d)) }
         let next = advance(mut seen, page_after(.Navigation, page))
         if next is .None { break }
         cursor = next
@@ -466,18 +467,16 @@ pub fn cmd_blocked(q: BlockedQuery, account: str, now_ms: i64) needs { http.Clie
             let page = fetch_json(api, "/oapi/v1/query_log", query_params(from, to, ids.view_of(), statuses.view_of(), q.search, limit, cursor))?
             let list = elements(page, "items")
             if list.len() == 0 { break }
-            let i: u64 = 0
-            while i < list.len() && !reached(q.max_records, totals.total) {
+            for raw in move list {
+                if reached(q.max_records, totals.total) { break }
                 let first = totals.total == 0
-                let item = query_item_of(list[i])
-                i += 1
-                tally(mut totals, item)
+                let item = query_item_of(move raw)
                 if json {
                     let sep = if first { "\n    " } else { ",\n    " }
-                    std.io.StdoutWriter.write_str(mut out, "${sep}${std.json.Value.encode(list[i - 1])}")?
-                } else {
-                    items.push(item)
+                    std.io.StdoutWriter.write_str(mut out, "${sep}${std.json.Value.encode(item.raw)}")?
                 }
+                tally(mut totals, item)
+                if !json { items.push(item) }
             }
             if reached(q.max_records, totals.total) { break }
             let next = advance(mut seen, page_after(.Pages, page))
