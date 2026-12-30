@@ -40,13 +40,6 @@ pub struct BlockedQuery {
     pub format: Format,
 }
 
-/// `blocklist`: the blocked domains for some devices.
-pub struct BlocklistQuery {
-    pub targets: Vec<str>,
-    pub span: Span,
-    pub page_size: u64,
-}
-
 /// What `config` does.
 pub enum ConfigAction {
     SetKey { value: str },
@@ -63,7 +56,6 @@ pub enum Command {
     Config { action: ConfigAction },
     Devices { search: str, format: Format },
     Blocked { query: BlockedQuery },
-    Blocklist { query: BlocklistQuery },
 }
 
 /// A command and the global `--account-id` (empty when not given).
@@ -180,7 +172,7 @@ priv fn check_options(word: str, given: [str], table_format: bool, url_conflict:
         allowed.push("--search")
         allowed.push("--format")
     }
-    if word == "blocklist" || word == "blocked" {
+    if word == "blocked" {
         allowed.push("--days")
         allowed.push("--since")
         allowed.push("--until")
@@ -259,8 +251,6 @@ pub fn parse_args(argv: [str]) -> Invocation fails { AppError } {
     } else if word == "blocked" {
         let statuses = if o.statuses.len() == 0 { blocked_statuses() } else { o.statuses.clone() }
         Command.Blocked { query: BlockedQuery { targets: targets(rest)?, span: span, statuses: statuses, search: o.search.clone(), max_records: max, page_size: o.page_size, summary: o.summary, url_only: o.url_only, format: o.format } }
-    } else if word == "blocklist" {
-        Command.Blocklist { query: BlocklistQuery { targets: targets(rest)?, span: span, page_size: o.page_size } }
     } else {
         fail AppError.Args { message: "Unknown command '$word'." }
     }
@@ -302,7 +292,7 @@ test "options may come before or after the command" {
             assert query.span.days == 7
             assert query.summary
         },
-        .Help | .Version | .Login { .. } | .Config { .. } | .Devices { .. } | .Blocklist { .. } => assert false,
+        .Help | .Version | .Login { .. } | .Config { .. } | .Devices { .. } => assert false,
     }
 }
 
@@ -316,7 +306,7 @@ test "login reads --no-verify and the account is global" {
     assert inv.account == "acc"
     match inv.command {
         .Login { verify } => assert !verify,
-        .Help | .Version | .Config { .. } | .Devices { .. } | .Blocked { .. } | .Blocklist { .. } => assert false,
+        .Help | .Version | .Config { .. } | .Devices { .. } | .Blocked { .. } => assert false,
     }
 }
 
@@ -338,7 +328,7 @@ test "table is accepted as the blocked format" {
             .Text => assert true,
             .Json => assert false,
         },
-        .Help | .Version | .Login { .. } | .Config { .. } | .Devices { .. } | .Blocklist { .. } => assert false,
+        .Help | .Version | .Login { .. } | .Config { .. } | .Devices { .. } => assert false,
     }
 }
 
@@ -353,7 +343,6 @@ test "options that another command does not use are refused" {
     assert (try parse_args(["devices", "--days", "5"])) is .Err(_)
     assert (try parse_args(["config", "show", "--format", "json"])) is .Err(_)
     assert (try parse_args(["devices", "--format", "table"])) is .Err(_)
-    assert (try parse_args(["blocklist", "x", "--status", "NONE"])) is .Err(_)
     assert (try parse_args(["blocked", "x", "--url-only", "--summary"])) is .Err(_)
     assert (try parse_args(["--account-id", "a", "blocked", "x", "--url-only"])) is .Ok(_)
 }

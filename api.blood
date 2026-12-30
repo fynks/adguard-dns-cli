@@ -52,14 +52,6 @@ pub struct QueryLogItem {
     pub raw: std.json.Value,
 }
 
-/// Query totals for one domain.
-pub struct DomainStat {
-    pub domain: str,
-    pub queries: i64,
-    pub blocked: i64,
-    pub companies: i64,
-}
-
 /// Which cursor a paged endpoint uses for its next page.
 @derive(Copy)
 pub enum CursorStyle {
@@ -136,17 +128,6 @@ pub fn query_item_of(v: std.json.Value) -> QueryLogItem {
             blocked_service_id: text_of(info, "blocked_service_id"),
         },
         raw: v.clone(),
-    }
-}
-
-/// A per-domain statistic from its JSON object.
-pub fn domain_stat_of(v: std.json.Value) -> DomainStat {
-    let value = member(v, "value")
-    DomainStat {
-        domain: text_of(v, "domain"),
-        queries: int_of(value, "queries"),
-        blocked: int_of(value, "blocked"),
-        companies: int_of(value, "companies"),
     }
 }
 
