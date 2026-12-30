@@ -64,8 +64,8 @@ runs:
     - name: Put Blood on PATH
       if: inputs.install-blood == 'true'
       shell: bash
-      # zizmor: ignore[github-env] the path is the fixed directory the installer just created, not input.
-      run: echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      # The path is the fixed directory the installer just created, not input.
+      run: echo "$HOME/.blood/bin" >> "$GITHUB_PATH"  # zizmor: ignore[github-env]
 
     - name: Check the Blood version
       if: inputs.install-blood == 'true'
