@@ -19,14 +19,14 @@ pub fn width_of(s: str) -> u64 {
 /// `s` padded with spaces on the right to `width` characters.
 pub fn pad_right(s: str, width: u64) -> str {
     let out: str = s.clone()
-    while width_of(out.clone()) < width { out.push(" ") }
+    while width_of(out) < width { out.push(" ") }
     out
 }
 
 /// `s` padded with spaces on the left to `width` characters.
 priv fn pad_left(s: str, width: u64) -> str {
     let out: str = s.clone()
-    while width_of(out.clone()) < width { out = " $out" }
+    while width_of(out) < width { out = " $out" }
     out
 }
 
@@ -155,13 +155,9 @@ pub fn cmd_config(action: ConfigAction) needs { std.sys.Env, std.sys.Fs, std.sys
 /// Turn terminal echo on or off. Returns false when the terminal could not be changed.
 priv fn set_echo(on: bool) -> bool needs { std.sys.Process } {
     let script = if on { "stty echo </dev/tty 2>/dev/null" } else { "stty -echo </dev/tty 2>/dev/null" }
-    try {
-        std.sys.Process.run(std.sys.argv_command(["sh", "-c", script]))?
-        true
-    } catch {
-        other => {
-            false
-        },
+    match try std.sys.Process.run(std.sys.argv_command(["sh", "-c", script])) {
+        .Ok(_) => true,
+        .Err(_) => false,
     }
 }
 
@@ -223,7 +219,7 @@ pub fn cmd_devices(search: str, format: Format, account: str) needs { http.Clien
                 return
             }
             let width: u64 = 0
-            for d in devices { if width_of(d.id.clone()) > width { width = width_of(d.id.clone()) } }
+            for d in devices { if width_of(d.id) > width { width = width_of(d.id) } }
             for d in devices { line("${pad_right(d.id, width)}  ${d.name}  [${d.device_type}]")? }
         },
     }
@@ -361,7 +357,7 @@ priv fn pairs_json(pairs: [(str, u64)]) -> str {
 /// list is never built in memory. The file replaces any earlier one only when the run completes. On an error
 /// the partial file is removed and the earlier file is left alone.
 priv fn write_urls(api: Api, from: i64, to: i64, ids: [str], statuses: [str], search: str, max_records: Option<u64>, page_size: u64) -> u64 needs { http.Client, std.sys.Clock, std.sys.Fs } fails { AppError, std.Malformed, std.sys.IoError } {
-    let file = std.sys.AtomicFile.create("blocked-urls.txt", 420)
+    let file = std.sys.AtomicFile.create("blocked-urls.txt", 420)?
     let limit = page_limit(page_size, max_records)
     let cursor: Option<str> = .None
     let seen_cursors = Set.new<str>()
@@ -370,7 +366,7 @@ priv fn write_urls(api: Api, from: i64, to: i64, ids: [str], statuses: [str], se
     let total: u64 = 0
     try {
         while true {
-            let page = fetch_json(api, "/oapi/v1/query_log", query_params(from, to, ids, statuses, search.clone(), limit, cursor))?
+            let page = fetch_json(api, "/oapi/v1/query_log", query_params(from, to, ids, statuses, search, limit, cursor))?
             let list = elements(page, "items")
             if list.len() == 0 { break }
             let i: u64 = 0
@@ -410,7 +406,7 @@ pub fn cmd_blocked(q: BlockedQuery, account: str, now_ms: i64) needs { http.Clie
     let statuses: Vec<str> = []
     for s in q.statuses.clone() { statuses.push(status_name(s)) }
     if q.url_only {
-        let unique = write_urls(api, from, to, ids.view_of(), statuses.view_of(), q.search.clone(), q.max_records, q.page_size)?
+        let unique = write_urls(api, from, to, ids.view_of(), statuses.view_of(), q.search, q.max_records, q.page_size)?
         std.sys.Stdio.eprintln("Wrote ${unique} blocked URLs to blocked-urls.txt")
         return
     }

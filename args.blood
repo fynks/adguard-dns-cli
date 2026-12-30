@@ -196,9 +196,7 @@ priv fn check_options(word: str, given: [str], table_format: bool, url_conflict:
     }
     for name in given {
         if name == "--account-id" { continue }
-        let known = false
-        for a in allowed.clone() { if a == name { known = true } }
-        if !known { fail AppError.Args { message: "$name does not apply to '$word'." } }
+        if !given_has(allowed.view_of(), name) { fail AppError.Args { message: "$name does not apply to '$word'." } }
     }
     if word == "devices" && table_format { fail AppError.Args { message: "--format table applies to blocked only. Use text or json." } }
     if word == "blocked" && url_conflict { fail AppError.Args { message: "--url-only writes a file, so it cannot be combined with --summary or --format." } }
@@ -249,7 +247,7 @@ pub fn parse_args(argv: [str]) -> Invocation fails { AppError } {
     let word = words[0].clone()
     let rest: Vec<str> = []
     for k in 1..words.len() { rest.push(words[k].clone()) }
-    check_options(word.clone(), given.view_of(), o.table_format, o.url_only && (o.summary || given_has(given.view_of(), "--format")))?
+    check_options(word, given.view_of(), o.table_format, o.url_only && (o.summary || given_has(given.view_of(), "--format")))?
     let span = Span { days: o.days, since: non_empty(o.since), until: non_empty(o.until) }
     let max: Option<u64> = if o.max_records < 0 { .None } else { .Some(o.max_records.to_u64()) }
     let command = if word == "login" {
