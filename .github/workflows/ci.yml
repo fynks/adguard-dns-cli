@@ -114,7 +114,7 @@ jobs:
       - name: Install the build tools (skipped when the package is cached)
         if: steps.package.outputs.cache-hit != 'true'
         run: |
-          pacman -Syu --noconfirm --needed base-devel clang lld
+          pacman -Syu --noconfirm --needed base-devel git clang lld
           useradd -m builder
 
       - name: Restore the Blood compile cache and the downloaded Blood files
