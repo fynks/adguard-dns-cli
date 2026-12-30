@@ -1,17 +1,18 @@
 # agdns
 
 `agdns` is a command-line client for the [AdGuard DNS API](https://adguard-dns.io/kb/private-dns/api/overview/).
-It is written in [Blood](https://blood-lang.org/) and builds to one native Linux x86-64 binary with no runtime dependencies.
+It is written in [Blood](https://blood-lang.org/) and builds to one native Linux x86-64 binary without a Blood runtime.
 
 - `blocked` lists every blocked query with its time, domain, rule, and status. Use it to investigate short time ranges.
 - `devices` lists the devices on your account and their IDs.
 
 The API key is stored in a file readable only by you (mode `0600`). Requests use HTTPS with TLS 1.3.
+The client uses Blood’s built-in `tls` package, not OpenSSL or the optional AWS-LC backend. [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28) marks TLS as unaudited and advises against production use.
 
 ## Requirements
 
 - Linux x86-64 with glibc 2.27 or newer
-- Blood 0.0.27 (pinned in `package.blood`)
+- Blood 0.0.28 (pinned in `package.blood`)
 - Clang 16 or newer and `lld`, for the release build
 - A CPU with AVX2, or build with `BLOOD_CPU=generic`
 - An AdGuard DNS account with an API key
@@ -23,7 +24,7 @@ The API key is stored in a file readable only by you (mode `0600`). Requests use
 Install the pinned Blood toolchain. Check the installer before you run it:
 
 ```sh
-curl -fsSLo blood-install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.27/tools/install/install.sh
+curl -fsSLo blood-install.sh https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.sh
 echo "29e42b571c5a519500dd65a94a285d20ade25f9a953f78c935f139309b526251  blood-install.sh" | sha256sum -c -
 sh blood-install.sh
 export PATH="$HOME/.blood/bin:$PATH"
