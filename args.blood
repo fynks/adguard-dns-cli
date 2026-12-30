@@ -3,12 +3,14 @@
 namespace agdns
 
 /// Output format.
+@derive(Copy)
 pub enum Format {
     Text,
     Json,
 }
 
 /// The filtering statuses of a query-log entry.
+@derive(Copy)
 pub enum Status {
     RequestBlocked,
     ResponseBlocked,

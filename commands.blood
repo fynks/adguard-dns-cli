@@ -360,8 +360,8 @@ priv fn pairs_json(pairs: [(str, u64)]) -> str {
 /// `blocked`: stream the query log for the devices, then print a table or JSON.
 pub fn cmd_blocked(q: BlockedQuery, account: str, now_ms: i64) needs { http.Client, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { AppError, std.Malformed, std.sys.IoError } {
     let api = connect(account)?
-    let (from, to) = time_range(q.span.clone(), now_ms)?
-    let infos = resolve_devices(list_devices(api.clone(), "")?, q.targets.view_of())?
+    let (from, to) = time_range(q.span, now_ms)?
+    let infos = resolve_devices(list_devices(api, "")?, q.targets.view_of())?
     let ids: Vec<str> = []
     for d in infos.clone() { ids.push(d.id.clone()) }
     let statuses: Vec<str> = []
@@ -388,8 +388,8 @@ pub fn cmd_blocked(q: BlockedQuery, account: str, now_ms: i64) needs { http.Clie
     }
 
     while true {
-        let page = fetch_json(api.clone(), "/oapi/v1/query_log", query_params(from, to, ids.view_of(), statuses.view_of(), q.search.clone(), limit, cursor.clone()))?
-        let list = elements(page.clone(), "items")
+        let page = fetch_json(api, "/oapi/v1/query_log", query_params(from, to, ids.view_of(), statuses.view_of(), q.search, limit, cursor))?
+        let list = elements(page, "items")
         if list.len() == 0 { break }
         let stop = false
         for raw in list {
@@ -397,8 +397,8 @@ pub fn cmd_blocked(q: BlockedQuery, account: str, now_ms: i64) needs { http.Clie
                 stop = true
                 break
             }
-            let item = query_item_of(raw.clone())
-            tally(mut totals, item.clone())
+            let item = query_item_of(raw)
+            tally(mut totals, item)
             if json {
                 let sep = if totals.total == 1 { "\n    " } else { ",\n    " }
                 std.sys.Stdio.write_out("${sep}${std.json.encode<QueryLogItem>(item)}")?
@@ -415,7 +415,7 @@ pub fn cmd_blocked(q: BlockedQuery, account: str, now_ms: i64) needs { http.Clie
     if json {
         let closing = if totals.total > 0 { "\n  ]" } else { "]" }
         let summary = if q.summary {
-            ",\n  \"summary\": {\"total\": ${totals.total}, \"by_category\": ${pairs_json(top(totals.categories.clone(), totals.categories.len()).view_of())}, \"by_domain\": ${pairs_json(top(totals.domains.clone(), totals.domains.len()).view_of())}}"
+            ",\n  \"summary\": {\"total\": ${totals.total}, \"by_category\": ${pairs_json(top(totals.categories, totals.categories.len()).view_of())}, \"by_domain\": ${pairs_json(top(totals.domains, totals.domains.len()).view_of())}}"
         } else { "" }
         line("$closing,")?
         line("  \"count\": ${totals.total}$summary")?
@@ -433,19 +433,19 @@ pub fn cmd_blocked(q: BlockedQuery, account: str, now_ms: i64) needs { http.Clie
     if q.summary {
         line("")?
         line("Summary by category:")?
-        for pair in top(totals.categories.clone(), totals.categories.len()) { line("  ${pad_right(pair.0, 14)} ${pair.1}")? }
+        for pair in top(totals.categories, totals.categories.len()) { line("  ${pad_right(pair.0, 14)} ${pair.1}")? }
         line("")?
         line("Top domains:")?
-        for pair in top(totals.domains.clone(), 20) { line("  ${pad_left("${pair.1}", 6)}  ${pair.0}")? }
+        for pair in top(totals.domains, 20) { line("  ${pad_left("${pair.1}", 6)}  ${pair.0}")? }
     }
 }
 
 /// `blocklist`: the domains blocked for the devices, one per line, deduplicated.
 pub fn cmd_blocklist(q: BlocklistQuery, account: str, now_ms: i64) needs { http.Client, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { AppError, std.Malformed, std.sys.IoError } {
     let api = connect(account)?
-    let (from, to) = time_range(q.span.clone(), now_ms)?
+    let (from, to) = time_range(q.span, now_ms)?
     let ids: Vec<str> = []
-    for d in resolve_devices(list_devices(api.clone(), "")?, q.targets.view_of())? { ids.push(d.id.clone()) }
+    for d in resolve_devices(list_devices(api, "")?, q.targets.view_of())? { ids.push(d.id.clone()) }
     let seen_domains = Set.new<str>()
     let seen = Set.new<str>()
     let cursor: Option<str> = .None
@@ -453,8 +453,8 @@ pub fn cmd_blocklist(q: BlocklistQuery, account: str, now_ms: i64) needs { http.
         let params: Vec<(str, str)> = [("time_from_millis", "${from}"), ("time_to_millis", "${to}"), ("limit", "${q.page_size}")]
         for id in ids.clone() { params.push(("devices", id.clone())) }
         if cursor is .Some(c) { params.push(("cursor", c.clone())) }
-        let page = fetch_json(api.clone(), "/oapi/v1/stats/domains", params)?
-        let stats = elements(page.clone(), "stats")
+        let page = fetch_json(api, "/oapi/v1/stats/domains", params)?
+        let stats = elements(page, "stats")
         if stats.len() == 0 { break }
         let out: str = ""
         for raw in stats {

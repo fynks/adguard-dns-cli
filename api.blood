@@ -58,6 +58,7 @@ pub struct DomainStat {
 }
 
 /// Which cursor a paged endpoint uses for its next page.
+@derive(Copy)
 pub enum CursorStyle {
     /// `navigation.next.page_cursor` (devices, statistics).
     Navigation,
