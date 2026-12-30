@@ -46,7 +46,7 @@ pub fn list_devices(api: Api, search: str) -> Vec<Device> needs { http.Client, s
         if search.len() > 0 { params.push(("search", search.clone())) }
         if cursor is .Some(c) { params.push(("cursor", c.clone())) }
         let page = fetch_json(api.clone(), "/oapi/v2/devices", params)?
-        for d in elements(page.clone(), "items") { out.push(device_of(d)) }
+        for d in elements(page.clone(), "items") { out.push(device_of(d.clone())) }
         let next = advance(mut seen, page_after(.Navigation, page))
         if next is .None { break }
         cursor = next
@@ -378,7 +378,7 @@ pub fn cmd_blocked(q: BlockedQuery, account: str, now_ms: i64) needs { http.Clie
 
     if json {
         let refs: Vec<DeviceRef> = []
-        for d in infos.clone() { refs.push(DeviceRef { id: d.id, name: d.name, device_type: d.device_type }) }
+        for d in infos.clone() { refs.push(DeviceRef { id: d.id.clone(), name: d.name.clone(), device_type: d.device_type.clone() }) }
         line("{")?
         line("  \"devices\": ${std.json.encode<Vec<DeviceRef>>(refs)},")?
         line("  \"time_from_millis\": ${from},")?
@@ -397,7 +397,7 @@ pub fn cmd_blocked(q: BlockedQuery, account: str, now_ms: i64) needs { http.Clie
                 stop = true
                 break
             }
-            let item = query_item_of(raw)
+            let item = query_item_of(raw.clone())
             tally(mut totals, item.clone())
             if json {
                 let sep = if totals.total == 1 { "\n    " } else { ",\n    " }
@@ -458,7 +458,7 @@ pub fn cmd_blocklist(q: BlocklistQuery, account: str, now_ms: i64) needs { http.
         if stats.len() == 0 { break }
         let out: str = ""
         for raw in stats {
-            let stat = domain_stat_of(raw)
+            let stat = domain_stat_of(raw.clone())
             if stat.blocked > 0 && seen_domains.insert(stat.domain.clone()) {
                 out.push(stat.domain.clone())
                 out.push("\n")
