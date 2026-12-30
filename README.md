@@ -1,5 +1,7 @@
 # agdns
 
+[![BloodPkg](https://bloodpkg.org/badge/fynks/adguard-dns-cli.svg)](https://bloodpkg.org/pkg/fynks/adguard-dns-cli/)
+
 `agdns` is a command-line client for the [AdGuard DNS API](https://adguard-dns.io/kb/private-dns/api/overview/).
 It is written in [Blood](https://blood-lang.org/) and builds to one native Linux x86-64 binary without a Blood runtime.
 
