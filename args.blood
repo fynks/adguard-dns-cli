@@ -36,6 +36,7 @@ pub struct BlockedQuery {
     pub max_records: Option<u64>,
     pub page_size: u64,
     pub summary: bool,
+    pub url_only: bool,
     pub format: Format,
 }
 
@@ -80,12 +81,13 @@ struct Options {
     pub max_records: i64 = -1,
     pub page_size: u64 = 1000,
     pub summary: bool = false,
+    pub url_only: bool = false,
     pub verify: bool = true,
     pub account: str = "",
 }
 
 /// The usage text, printed for an unknown or missing command.
-pub const USAGE: str = "usage: agdns [--account-id ID] COMMAND ...\n  login [--no-verify]\n  config set-key KEY | set-url URL | clear-key | show [--format text|json]\n  devices [--search TEXT] [--format text|json]\n  blocked DEVICE... [--days N | --since T --until T] [--status S]... [--search TEXT] [--max-records N] [--page-size N] [--summary] [--format text|json]\n  blocklist DEVICE... [--days N | --since T --until T] [--page-size N]"
+pub const USAGE: str = "usage: agdns [--account-id ID] COMMAND ...\n  login [--no-verify]\n  config set-key KEY | set-url URL | clear-key | show [--format text|json]\n  devices [--search TEXT] [--format text|json]\n  blocked DEVICE... [--days N | --since T --until T] [--status S]... [--search TEXT] [--max-records N] [--page-size N] [--summary] [--url-only] [--format text|json]\n  blocklist DEVICE... [--days N | --since T --until T] [--page-size N]"
 
 /// Every status, in the order the API lists them.
 pub fn all_statuses() -> Vec<Status> {
@@ -173,6 +175,8 @@ pub fn parse_args(argv: [str]) -> Invocation fails { AppError } {
             let (name, inline) = split_flag(arg)
             if name == "--summary" {
                 o.summary = true
+            } else if name == "--url-only" {
+                o.url_only = true
             } else if name == "--no-verify" {
                 o.verify = false
             } else {
@@ -199,7 +203,7 @@ pub fn parse_args(argv: [str]) -> Invocation fails { AppError } {
         Command.Devices { search: o.search, format: o.format }
     } else if word == "blocked" {
         let statuses = if o.statuses.len() == 0 { blocked_statuses() } else { o.statuses.clone() }
-        Command.Blocked { query: BlockedQuery { targets: targets(rest)?, span: span, statuses: statuses, search: o.search.clone(), max_records: max, page_size: o.page_size, summary: o.summary, format: o.format } }
+        Command.Blocked { query: BlockedQuery { targets: targets(rest)?, span: span, statuses: statuses, search: o.search.clone(), max_records: max, page_size: o.page_size, summary: o.summary, url_only: o.url_only, format: o.format } }
     } else if word == "blocklist" {
         Command.Blocklist { query: BlocklistQuery { targets: targets(rest)?, span: span, page_size: o.page_size } }
     } else {

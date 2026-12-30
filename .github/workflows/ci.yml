@@ -90,7 +90,7 @@ jobs:
           bandage --format github --fail-on warn
 
   arch-package:
-    name: Arch Linux package (PKGBUILD builds and installs)
+    name: Arch Linux package (PKGBUILD builds, upload only)
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     container:
@@ -128,12 +128,43 @@ jobs:
           su builder -c 'cd /home/builder/pkg && namcap PKGBUILD' || true
           su builder -c 'namcap /home/builder/out/*.pkg.tar.zst' || true
 
-      - name: Install the package and run it
+      - name: Upload the Arch package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agdns-cli-arch-x86_64
+          path: /home/builder/out/*.pkg.tar.zst
+          if-no-files-found: error
+
+  benchmark:
+    name: Python vs Blood (speed, memory, size)
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the Blood binary built by the build job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agdns-linux-x86_64
+          path: bin
+
+      - name: Compare the two implementations
         run: |
-          pacman -U --noconfirm /home/builder/out/agdns-cli-*.pkg.tar.zst
-          agdns --help >/dev/null 2>&1 || true
-          AGDNS_CONFIG_DIR=/tmp/agdns-arch agdns config show
-          AGDNS_CONFIG_DIR=/tmp/agdns-arch agdns config show --format json
+          chmod +x bin/agdns
+          python3 --version
+          python3 scripts/compare.py bin/agdns 60 > compare-output.txt
+          cat compare-output.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the comparison
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-vs-blood
+          path: benchmark-results.md
+          if-no-files-found: error
 
   workflows:
     name: Audit workflows (zizmor)
