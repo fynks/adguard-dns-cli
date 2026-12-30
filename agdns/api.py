@@ -7,6 +7,8 @@ Only the endpoints needed by this CLI are implemented:
 - ``GET /oapi/v1/stats/domains`` -- per-domain query counts, including blocked.
 """
 
+from __future__ import annotations
+
 import gzip
 import http.client
 import json
