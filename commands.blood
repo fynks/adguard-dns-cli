@@ -197,7 +197,7 @@ pub fn cmd_login(verify: bool, account: str) needs { http.Client, std.sys.Clock,
     let key = read_key(interactive)?
     if key.len() == 0 { fail AppError.Usage { message: "No API key was entered." } }
     let url = api_url()?
-    if verify { list_devices(Api { base: url.clone(), key: key.clone(), account: account }, "")? }
+    if verify { list_devices(Api { base: url.clone(), key: key.clone(), account: account.clone() }, "")? }
     save(Config { api_key: key, api_url: load()?.api_url })?
     let path = config_file()?
     line("Logged in. The API key is saved to $path")?
@@ -363,7 +363,7 @@ pub fn cmd_blocked(q: BlockedQuery, account: str, now_ms: i64) needs { http.Clie
     let (from, to) = time_range(q.span.clone(), now_ms)?
     let infos = resolve_devices(list_devices(api.clone(), "")?, q.targets.view_of())?
     let ids: Vec<str> = []
-    for d in infos.clone() { ids.push(d.id) }
+    for d in infos.clone() { ids.push(d.id.clone()) }
     let statuses: Vec<str> = []
     for s in q.statuses.clone() { statuses.push(status_name(s)) }
     let json = match q.format {
@@ -445,7 +445,7 @@ pub fn cmd_blocklist(q: BlocklistQuery, account: str, now_ms: i64) needs { http.
     let api = connect(account)?
     let (from, to) = time_range(q.span.clone(), now_ms)?
     let ids: Vec<str> = []
-    for d in resolve_devices(list_devices(api.clone(), "")?, q.targets.view_of())? { ids.push(d.id) }
+    for d in resolve_devices(list_devices(api.clone(), "")?, q.targets.view_of())? { ids.push(d.id.clone()) }
     let seen_domains = Set.new<str>()
     let seen = Set.new<str>()
     let cursor: Option<str> = .None
@@ -460,7 +460,7 @@ pub fn cmd_blocklist(q: BlocklistQuery, account: str, now_ms: i64) needs { http.
         for raw in stats {
             let stat = domain_stat_of(raw)
             if stat.blocked > 0 && seen_domains.insert(stat.domain.clone()) {
-                out.push(stat.domain)
+                out.push(stat.domain.clone())
                 out.push("\n")
             }
         }

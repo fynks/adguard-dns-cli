@@ -129,14 +129,14 @@ priv fn set_option(mut o: Options, name: str, value: str) fails { AppError } {
     if name == "--format" {
         if value == "text" { o.format = Format.Text } else if value == "json" { o.format = Format.Json } else { fail AppError.Usage { message: "--format must be text or json." } }
     } else if name == "--search" {
-        o.search = value
+        o.search = value.clone()
     } else if name == "--days" {
         o.days = std.num.parse_i64(value.trim()) ?? fail AppError.Usage { message: "--days needs a whole number." }
         if o.days < 1 { fail AppError.Usage { message: "--days must be 1 or more." } }
     } else if name == "--since" {
-        o.since = value
+        o.since = value.clone()
     } else if name == "--until" {
-        o.until = value
+        o.until = value.clone()
     } else if name == "--status" {
         o.statuses.push(status_of(value) ?? fail AppError.Usage { message: "Unknown status '$value'." })
     } else if name == "--max-records" {
