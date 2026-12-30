@@ -2,8 +2,12 @@
 namespace agdns
 
 /// Run the command named by `argv`.
-fn dispatch(argv: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, http.Client } fails { AppError, http.ClientError, std.Malformed, std.sys.IoError } {
+fn dispatch(argv: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process, http.Client } fails { AppError, http.ClientError, std.Malformed, std.sys.IoError } {
     let cli = parse(argv)?
+    if cli.command == "login" {
+        cmd_login(cli)?
+        return
+    }
     if cli.command == "config" {
         cmd_config(cli)?
         return
@@ -33,7 +37,7 @@ fn report(message: str) -> u8 needs { std.sys.Stdio } {
 }
 
 /// Run one command and return its exit code.
-fn run(argv: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, http.Client } {
+fn run(argv: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process, http.Client } {
     try {
         dispatch(argv)?
         0

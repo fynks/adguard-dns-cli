@@ -5,7 +5,7 @@ namespace agdns
 pub const DEFAULT_DAYS: i64 = 30
 
 /// The usage text, printed for missing or unknown commands.
-pub const USAGE: str = "usage: agdns [--account-id N] {config,devices,blocked,blocklist} ...\n  config set-key|set-url|clear-key|show [VALUE]\n  devices [--search TEXT] [--format text|json]\n  blocked DEVICE... [--days N | --since T --until T] [--status S]... [--search TEXT] [--max-records N] [--page-size N] [--summary] [--format table|json]\n  blocklist DEVICE... [--days N | --since T --until T] [--page-size N]"
+pub const USAGE: str = "usage: agdns [--account-id N] {config,devices,blocked,blocklist} ...\n  login [--no-verify]                  prompt for the API key (hidden when typed; piped input is read too)\n  config set-key|set-url|clear-key|show [VALUE]\n  devices [--search TEXT] [--format text|json]\n  blocked DEVICE... [--days N | --since T --until T] [--status S]... [--search TEXT] [--max-records N] [--page-size N] [--summary] [--format table|json]\n  blocklist DEVICE... [--days N | --since T --until T] [--page-size N]"
 
 /// Filtering statuses that count as blocked when none is requested.
 pub fn blocked_statuses() -> Vec<str> {
@@ -33,6 +33,7 @@ pub struct Cli {
     pub max_records: i64 = -1,
     pub page_size: u64 = PAGE_LIMIT,
     pub summary: bool = false,
+    pub no_verify: bool = false,
     pub account_id: str = "",
 }
 
@@ -92,6 +93,8 @@ pub fn parse(argv: [str]) -> Cli fails { AppError } {
             else { cli.account_id = v }
         } else if name == "--summary" {
             cli.summary = true
+        } else if name == "--no-verify" {
+            cli.no_verify = true
         } else {
             cli.positional.push(arg)
         }
@@ -197,6 +200,56 @@ pub struct ConfigView {
     pub api_url: str = "",
     pub api_key_set: bool = false,
     pub api_key_source: str = "",
+}
+
+/// Turn terminal echo on or off for the controlling terminal. Returns false when the terminal cannot be changed.
+priv fn set_echo(on: bool) -> bool needs { std.sys.Process } {
+    let script = if on { "stty echo </dev/tty 2>/dev/null" } else { "stty -echo </dev/tty 2>/dev/null" }
+    try {
+        std.sys.Process.run(std.sys.argv_command(["sh", "-c", script]))?
+        true
+    } catch {
+        other => false,
+    }
+}
+
+/// One line from standard input (a whole line when it is a terminal), without the line ending.
+/// The text is empty at end of input. Echo is restored even when the read fails.
+priv fn read_line(hidden: bool) -> str needs { std.sys.Stdio, std.sys.Process } fails { AppError, std.sys.IoError } {
+    let tty = std.sys.Stdio.is_tty(0i32)
+    let echo_off = hidden && tty && set_echo(false)
+    let buf = std.bytes.Bytes.new()
+    let ok = try {
+        std.sys.Stdio.read_in_max(mut buf, 4096u64)?
+        true
+    } catch {
+        other => false,
+    }
+    if echo_off {
+        set_echo(true)
+        std.sys.Stdio.write_err_bytes("\n")?
+    }
+    if !ok { fail AppError.Usage { message: "Could not read the API key from standard input." } }
+    buf.into_str_lossy().trim()
+}
+
+/// `login` command: read the API key (hidden when typed), check it against the API, and store it.
+pub fn cmd_login(cli: Cli) needs { http.Client, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { AppError, http.ClientError, std.Malformed, std.sys.IoError } {
+    let interactive = std.sys.Stdio.is_tty(0i32)
+    if interactive {
+        std.sys.Stdio.write_err_bytes("AdGuard DNS API key: ")?
+    }
+    let key = read_line(interactive)?
+    if key.len() == 0 { fail AppError.Usage { message: "No API key was entered." } }
+    let url = api_url()?
+    if !cli.no_verify {
+        let api = ApiClient { base_url: url.clone(), api_key: key.clone(), account_id: cli.account_id.clone() }
+        list_devices(api, "")?
+    }
+    let stored = load()?
+    save(Config { api_key: key, api_url: stored.api_url })?
+    let path = config_file()?
+    line("Logged in. The API key is saved to $path")?
 }
 
 /// `devices` command: list the account's devices as text or JSON.
@@ -493,6 +546,12 @@ test "config takes an action and an optional value" {
     assert cli.command == "config"
     assert cli.action == "set-key"
     assert cli.value == "abc"
+}
+
+test "login accepts --no-verify anywhere" {
+    let cli = parse(["--no-verify", "login"])?
+    assert cli.command == "login"
+    assert cli.no_verify
 }
 
 test "unknown statuses are refused" {
