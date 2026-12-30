@@ -94,7 +94,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     container:
-      image: archlinux:latest
+      # archlinux:latest as of 2026-12-30. Update the digest when the image is refreshed.
+      image: archlinux@sha256:2ae190ae22928877ca9c8c3b6f4843db3462597fea2c376958402e05715f731c
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
