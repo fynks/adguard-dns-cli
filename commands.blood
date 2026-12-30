@@ -155,10 +155,8 @@ pub fn cmd_config(action: ConfigAction) needs { std.sys.Env, std.sys.Fs, std.sys
 /// Turn terminal echo on or off. Returns false when the terminal could not be changed.
 priv fn set_echo(on: bool) -> bool needs { std.sys.Process } {
     let script = if on { "stty echo </dev/tty 2>/dev/null" } else { "stty -echo </dev/tty 2>/dev/null" }
-    match try std.sys.Process.run(std.sys.argv_command(["sh", "-c", script])) {
-        .Ok(_) => true,
-        .Err(_) => false,
-    }
+    let ran: Option<std.sys.Output> = try std.sys.Process.run(std.sys.argv_command(["sh", "-c", script]))
+    if ran is .Some(_) { true } else { false }
 }
 
 /// One line from standard input without the line ending; empty at end of input. When `hidden`, the

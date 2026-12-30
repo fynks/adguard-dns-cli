@@ -242,7 +242,8 @@ priv fn backoff_secs(attempt: u64) -> u64 {
 /// The wait for a `Retry-After` value: a number of seconds, or an HTTP date. Capped at 60 seconds.
 /// Any other value falls back to the normal back-off.
 priv fn retry_after_secs(value: str, attempt: u64) -> u64 needs { std.sys.Clock } {
-    if (try std.num.parse_u64(value)) is .Ok(secs) { return capped_wait(secs.to_i64()) }
+    let parsed: Option<u64> = try std.num.parse_u64(value)
+    if parsed is .Some(secs) { return capped_wait(secs.to_i64()) }
     if http_date_secs(value) is .Some(at) { return capped_wait(at - std.time.wall_ns() / 1000000000) }
     backoff_secs(attempt)
 }
