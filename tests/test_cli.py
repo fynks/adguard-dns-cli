@@ -40,10 +40,8 @@ class TestConfig(CLITestCase):
         self.assertEqual(code, 0)
         self.assertIn("saved", out)
 
-        code, out, _ = self.run_cli("config", "show", "--format", "json")
-        data = json.loads(out)
-        self.assertTrue(data["api_key_set"])
-        self.assertEqual(data["api_key_source"], "file")
+        code, out, _ = self.run_cli("config", "show")
+        self.assertIn("API key set : True (source: file)", out)
 
     def test_key_file_is_private(self):
         self.run_cli("config", "set-key", "abc123")
@@ -53,13 +51,23 @@ class TestConfig(CLITestCase):
     def test_clear_key(self):
         self.run_cli("config", "set-key", "abc123")
         self.run_cli("config", "clear-key")
-        code, out, _ = self.run_cli("config", "show", "--format", "json")
-        self.assertFalse(json.loads(out)["api_key_set"])
+        code, out, _ = self.run_cli("config", "show")
+        self.assertIn("API key set : False (source: None)", out)
 
     def test_env_key_takes_precedence(self):
         os.environ["AGDNS_API_KEY"] = "from-env"
-        code, out, _ = self.run_cli("config", "show", "--format", "json")
-        self.assertEqual(json.loads(out)["api_key_source"], "environment")
+        code, out, _ = self.run_cli("config", "show")
+        self.assertIn("(source: environment)", out)
+
+    def test_show_rejects_json_format(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.run_cli("config", "show", "--format", "json")
+        self.assertEqual(cm.exception.code, 2)
+
+    def test_no_arguments_prints_help(self):
+        code, out, _ = self.run_cli()
+        self.assertEqual(code, 0)
+        self.assertIn("usage:", out)
 
     def test_missing_key_exits_with_message(self):
         code, _, err = self.run_cli("devices")

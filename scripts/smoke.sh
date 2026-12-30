@@ -29,21 +29,24 @@ expect() {
 }
 
 expect 0 "config show" "$bin" config show
-GREP='"api_key_set"' expect 0 "config show json" "$bin" config show --format json
 expect 0 "set-url" "$bin" config set-url https://example.invalid/
 GREP='example.invalid' expect 0 "show reflects url" "$bin" config show
 expect 0 "clear-key" "$bin" config clear-key
 printf 'smoke-test-key\n' | GREP='Logged in' expect 0 "login from piped input" "$bin" login --no-verify
-GREP='"api_key_set":true' expect 0 "login stored the key" "$bin" config show --format json
+GREP='API key set : True' expect 0 "login stored the key" "$bin" config show
 expect 0 "clear-key again" "$bin" config clear-key
 if command -v script >/dev/null 2>&1; then
   # Run login on a pseudo-terminal: the key prompt, hidden input and echo restore all run for real.
   printf 'pty-smoke-key\n' | GREP='Logged in' expect 0 "login on a pseudo-terminal" \
     script -qec "$bin login --no-verify" /dev/null
-  GREP='"api_key_set":true' expect 0 "pty login stored the key" "$bin" config show --format json
+  GREP='API key set : True' expect 0 "pty login stored the key" "$bin" config show
   expect 0 "clear-key after pty login" "$bin" config clear-key
 fi
 expect 1 "devices without key fails" "$bin" devices
+GREP='Usage:' expect 0 "no arguments show the help" "$bin"
+GREP='agdns 2.0.0' expect 0 "--version prints the version" "$bin" --version
+GREP="Run 'agdns --help'" expect 2 "unknown option exits 2 with a hint" "$bin" devices --bogus
+GREP='Config file' expect 0 "config show prints the file" "$bin" config show
 GREP='No API key found' expect 1 "missing key message" "$bin" devices
 expect 1 "unknown status is refused" "$bin" blocked phone --status NOT_A_STATUS
 rm -f "$out"

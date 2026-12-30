@@ -50,11 +50,9 @@ jobs:
         run: scripts/ci-run.sh scripts/check-tests.sh
 
       - name: Build (release)
-        env:
-          BLOOD_NO_RELR: "1"
         run: |
           mkdir -p bin
-          scripts/ci-run.sh blood build --release -o bin/agdns
+          scripts/ci-run.sh blood build --release --lto thin --opt 3 -o bin/agdns
           file bin/agdns
           ls -l bin/agdns
 

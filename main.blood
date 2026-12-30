@@ -6,6 +6,8 @@ fn dispatch(argv: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys
     let inv = parse_args(argv)?
     let now_ms = std.time.wall_ns() / 1000000
     match inv.command {
+        .Help => std.sys.Stdio.write_out(HELP)?,
+        .Version => std.sys.Stdio.write_out("agdns $VERSION\n")?,
         .Login { verify } => cmd_login(verify, inv.account)?,
         .Config { action } => cmd_config(action)?,
         .Devices { search, format } => cmd_devices(search, format, inv.account)?,
@@ -14,10 +16,17 @@ fn dispatch(argv: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys
     }
 }
 
-/// Print `error: <message>` on stderr and return the failure exit code.
+/// Print `error: <message>` on stderr and return the runtime failure exit code, 1.
 fn report(message: str) -> u8 needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("error: $message")
     1
+}
+
+/// Print a command-line error with a hint on stderr and return the usage exit code, 2 (as argparse does).
+fn report_args(message: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("error: $message")
+    std.sys.Stdio.eprintln("Run 'agdns --help' for usage.")
+    2
 }
 
 /// Run one command and return its exit code.
@@ -27,6 +36,7 @@ fn run(argv: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sy
         0
     } catch {
         AppError.Usage { message } => report(message),
+        AppError.Args { message } => report_args(message),
         AppError.Api { message, .. } => report(message),
         std.Malformed { .. } => report("The API response has a shape this CLI does not understand. Please report this with the command you ran."),
         other => report("The request to the AdGuard DNS API could not be completed."),

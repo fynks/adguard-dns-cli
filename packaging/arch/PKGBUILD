@@ -43,8 +43,8 @@ build() {
 
   cd "$srcdir/$_src"
   # Portable x86-64 code: the package must run on any CPU with the x86-64 baseline.
-  BLOOD_CPU=generic BLOOD_NO_RELR=1 \
-    "$blood_root/toolchains/v$_blood/blood" build --release -o bin/agdns
+  BLOOD_CPU=generic \
+    "$blood_root/toolchains/v$_blood/blood" build --release --lto thin --opt 3 -o bin/agdns
 }
 
 check() {

@@ -52,7 +52,7 @@ Then:
 
 ```bash
 agdns config set-key <API_KEY>
-agdns config show          # confirm it was saved
+agdns config show          # confirm the key and URL are saved
 ```
 
 The key is written to `~/.config/agdns-cli/config.json`. Override the directory
@@ -99,7 +99,7 @@ errors out and lists the candidates so you can pass the device ID instead.
 | `agdns blocked <device>...` | Blocked requests with full detail |
 | `agdns config set-key <key>` | Store the API key locally |
 | `agdns config set-url <url>` | Override the API base URL (for testing or proxies) |
-| `agdns config show` | Show the current configuration |
+| `agdns config show` | Show the config file, API URL, and whether an API key is set |
 | `agdns config clear-key` | Remove the stored API key |
 
 ### `blocklist` options

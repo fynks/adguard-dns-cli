@@ -126,32 +126,19 @@ pub fn cmd_config(action: ConfigAction) needs { std.sys.Env, std.sys.Fs, std.sys
             save(Config { api_key: "", api_url: load()?.api_url })?
             line("API key removed.")?
         },
-        .Show { format } => {
+        .Show => {
             let stored = load()?
             let env_key = std.sys.Env.var("AGDNS_API_KEY") ?? ""
             let key_set = env_key.len() > 0 || stored.api_key.len() > 0
-            let source = if env_key.len() > 0 { "environment" } else if stored.api_key.len() > 0 { "file" } else { "none" }
-            let url = api_url()?
+            let source = if env_key.len() > 0 { "environment" } else if stored.api_key.len() > 0 { "file" } else { "None" }
+            let set_text = if key_set { "True" } else { "False" }
             let path = config_file()?
-            match format {
-                .Json => line(std.json.encode<ConfigView>(ConfigView { config_file: path, api_url: url, api_key_set: key_set, api_key_source: source }))?,
-                .Text => {
-                    line("Config file : $path")?
-                    line("API URL     : $url")?
-                    line("API key set : $key_set (source: $source)")?
-                },
-            }
+            let url = api_url()?
+            line("Config file : $path")?
+            line("API URL     : $url")?
+            line("API key set : $set_text (source: $source)")?
         },
     }
-}
-
-/// What `config show` reports.
-@derive(std.Json)
-pub struct ConfigView {
-    pub config_file: str,
-    pub api_url: str,
-    pub api_key_set: bool,
-    pub api_key_source: str,
 }
 
 /// Turn terminal echo on or off. Returns false when the terminal cannot be changed.

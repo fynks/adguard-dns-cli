@@ -165,22 +165,15 @@ def cmd_config(args: argparse.Namespace) -> int:
             return 0
 
     api_key = config.get_api_key()
-    data = {
-        "config_file": str(config.config_file()),
-        "api_url": config.get_api_url(),
-        "api_key_set": api_key is not None,
-        "api_key_source": (
-            "environment"
-            if os.environ.get(config.ENV_API_KEY)
-            else ("file" if api_key else None)
-        ),
-    }
-    if args.format == "json":
-        _print_json(data, sys.stdout)
+    if os.environ.get(config.ENV_API_KEY):
+        source = "environment"
+    elif api_key:
+        source = "file"
     else:
-        print(f"Config file : {data['config_file']}")
-        print(f"API URL     : {data['api_url']}")
-        print(f"API key set : {data['api_key_set']} (source: {data['api_key_source']})")
+        source = None
+    print(f"Config file : {config.config_file()}")
+    print(f"API URL     : {config.get_api_url()}")
+    print(f"API key set : {api_key is not None} (source: {source})")
     return 0
 
 
@@ -332,7 +325,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Operate on a specific account ID (X-Account-Id header).",
     )
-    subparsers = parser.add_subparsers(dest="command", required=True)
+    subparsers = parser.add_subparsers(dest="command")
 
     cfg = subparsers.add_parser("config", help="Manage the locally stored API key.")
     cfg.add_argument(
@@ -341,7 +334,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="Action to perform.",
     )
     cfg.add_argument("value", nargs="?", help="Value for set-key / set-url.")
-    cfg.add_argument("--format", choices=("text", "json"), default="text")
     cfg.set_defaults(func=cmd_config)
 
     devices = subparsers.add_parser("devices", help="List devices in your account.")
@@ -410,6 +402,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Iterable[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
+    if args.command is None:
+        parser.print_help()
+        return 0
     try:
         return int(args.func(args) or 0)
     except CliError as exc:

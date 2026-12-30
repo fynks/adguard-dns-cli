@@ -10,7 +10,10 @@ pub const MAX_BACKOFF_SECS: u64 = 8
 
 /// Errors the user sees. Every command reports these as `error: <message>` with exit code 1.
 pub enum AppError {
+    /// A runtime problem, such as a missing API key. Exit code 1.
     Usage { message: str },
+    /// A command-line problem. Exit code 2, with a hint to run `--help`.
+    Args { message: str },
     Api { status: u64, message: str },
 }
 

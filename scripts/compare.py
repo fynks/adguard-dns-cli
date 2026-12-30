@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # Each scenario runs the same arguments through both implementations.
 SCENARIOS = [
     ("config show", ["config", "show"]),
-    ("config show --format json", ["config", "show", "--format", "json"]),
+    ("no arguments (help screen)", []),
     ("devices without a key (error path)", ["devices"]),
     ("bad option (parse error path)", ["devices", "--format", "xml"]),
 ]
