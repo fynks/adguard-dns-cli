@@ -269,7 +269,7 @@ pub fn top_domains(domains: Map<str, u64>, count: u64) -> Vec<(str, u64)> {
     let taken: Vec<bool> = []
     for _ in 0..pairs.len() { taken.push(false) }
     let out: Vec<(str, u64)> = []
-    while out.len().to_u64() < count && out.len() < pairs.len() {
+    while out.len() < count && out.len() < pairs.len() {
         let best: i64 = -1
         for i in 0..pairs.len() {
             if taken[i] { continue }
@@ -301,9 +301,9 @@ priv fn page_limit(page_size: u64, max_records: i64) -> u64 {
 /// Query-log parameters: empty values are left out, and each device or status is repeated.
 priv fn query_params(from: i64, to: i64, ids: [str], statuses: [str], search: str, limit: u64, cursor: str) -> Vec<(str, str)> {
     let p: Vec<(str, str)> = [("time_from_millis", "${from}"), ("time_to_millis", "${to}"), ("limit", "${limit}")]
-    for id in ids { p.push(("devices", id)) }
-    for s in statuses { p.push(("statuses", s)) }
-    if search.len() > 0 { p.push(("search", search)) }
+    for id in ids { p.push(("devices", id.clone())) }
+    for s in statuses { p.push(("statuses", s.clone())) }
+    if search.len() > 0 { p.push(("search", search.clone())) }
     if cursor.len() > 0 { p.push(("cursor", cursor)) }
     p
 }
@@ -311,12 +311,12 @@ priv fn query_params(from: i64, to: i64, ids: [str], statuses: [str], search: st
 /// One table cell for `item`: 0 time, 1 domain, 2 status, 3 category, 4 rule.
 priv fn cell(item: QueryLogItem, col: u64) -> str {
     if col == 0 { return format_millis(item.time_millis) }
-    if col == 1 { return item.domain }
-    if col == 2 { return item.filtering_info.filtering_status }
-    if col == 3 { return item.category_type }
-    if item.filtering_info.filter_rule.len() > 0 { return item.filtering_info.filter_rule }
-    if item.filtering_info.filtering_category_id.len() > 0 { return item.filtering_info.filtering_category_id }
-    item.filtering_info.blocked_service_id
+    if col == 1 { return item.domain.clone() }
+    if col == 2 { return item.filtering_info.filtering_status.clone() }
+    if col == 3 { return item.category_type.clone() }
+    if item.filtering_info.filter_rule.len() > 0 { return item.filtering_info.filter_rule.clone() }
+    if item.filtering_info.filtering_category_id.len() > 0 { return item.filtering_info.filtering_category_id.clone() }
+    item.filtering_info.blocked_service_id.clone()
 }
 
 /// One printed row: cells padded to `widths`, joined with two spaces, trailing spaces removed.
@@ -326,7 +326,7 @@ priv fn row_text(cells: [str], widths: [u64]) -> str {
         if c > 0 { out.push("  ") }
         out.push(pad_right(cells[c], widths[c]))
     }
-    while out.len() > 0 && out.ends_with(" ") { out = out[0..out.len() - 1].to_owned() }
+    while out.len() > 0 && out.ends_with(" ") { out = out[0..out.len() - 1].clone() }
     out
 }
 

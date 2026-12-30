@@ -217,7 +217,7 @@ pub fn list_devices(api: ApiClient, search: str) -> Vec<Device> needs { http.Cli
     let more = true
     while more {
         let params: Vec<(str, str)> = [("limit", "1000")]
-        if search.len() > 0 { params.push(("search", search)) }
+        if search.len() > 0 { params.push(("search", search.clone())) }
         if cursor.len() > 0 { params.push(("cursor", cursor)) }
         let page: DevicePage = get_json<DevicePage>(api, "/oapi/v2/devices", params)?
         for device in page.items { out.push(device.clone()) }

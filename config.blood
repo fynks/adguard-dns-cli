@@ -35,7 +35,7 @@ pub fn config_dir() -> str needs { std.sys.Env } fails { AppError } {
 pub fn strip_slashes(s: str) -> str {
     let out: str = s.clone()
     while out.len() > 0 && out.ends_with("/") {
-        out = out[0..out.len() - 1].to_owned()
+        out = out[0..out.len() - 1].clone()
     }
     out
 }
