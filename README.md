@@ -80,6 +80,7 @@ agdns blocked "My Phone" --search ads.             # only domains matching "ads.
 agdns blocked "My Phone" --max-records 500
 agdns blocked "My Phone" --format json > blocked.json
 agdns blocked "My Phone" --summary                 # per-category and per-domain totals
+agdns blocked "My Phone" --url-only               # unique blocked domains, one per line, in ./blocked-urls.txt
 
 # By device ID instead of name
 agdns blocklist dev111
@@ -124,6 +125,7 @@ aggregates per domain, so no sorting or `uniq` is needed afterward.
 | `--max-records N` | unlimited | Stop after N entries |
 | `--page-size N` | `1000` | Entries per API request (max 1000) |
 | `--summary` | off | Print per-category and per-domain totals |
+| `--url-only` | off | Write the unique blocked domains, one per line, to `blocked-urls.txt` in the current directory (`blocked` only; prints one confirmation line on stderr) |
 | `--format` | `table` | `table` or `json` |
 
 ### Time ranges
