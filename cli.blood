@@ -388,7 +388,7 @@ pub fn cmd_blocked(cli: Cli, api: ApiClient, now_ms: i64) needs { http.Client, s
 
     if json {
         let refs: Vec<DeviceRef> = []
-        for d in infos { refs.push(DeviceRef { id: d.id, name: d.name, device_type: d.device_type }) }
+        for d in infos { refs.push(DeviceRef { id: d.id.clone(), name: d.name.clone(), device_type: d.device_type.clone() }) }
         line("{")?
         line("  \"devices\": ${std.json.encode<Vec<DeviceRef>>(refs)},")?
         line("  \"time_from_millis\": ${from},")?
