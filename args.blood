@@ -1,0 +1,260 @@
+/// The command line as data. `parse_args` is the only place strings are checked: everything after it
+/// works with these types.
+namespace agdns
+
+/// Output format.
+pub enum Format {
+    Text,
+    Json,
+}
+
+/// The filtering statuses of a query-log entry.
+pub enum Status {
+    RequestBlocked,
+    ResponseBlocked,
+    RequestAllowed,
+    ResponseAllowed,
+    Modified,
+    NoFilter,
+}
+
+/// The time window: `days` back from now, or explicit `since`/`until` bounds.
+pub struct Span {
+    pub days: i64,
+    pub since: Option<str>,
+    pub until: Option<str>,
+}
+
+/// `blocked`: the query log for some devices.
+pub struct BlockedQuery {
+    pub targets: Vec<str>,
+    pub span: Span,
+    pub statuses: Vec<Status>,
+    pub search: str,
+    pub max_records: Option<u64>,
+    pub page_size: u64,
+    pub summary: bool,
+    pub format: Format,
+}
+
+/// `blocklist`: the blocked domains for some devices.
+pub struct BlocklistQuery {
+    pub targets: Vec<str>,
+    pub span: Span,
+    pub page_size: u64,
+}
+
+/// What `config` does.
+pub enum ConfigAction {
+    SetKey { value: str },
+    SetUrl { value: str },
+    ClearKey,
+    Show { format: Format },
+}
+
+/// One command, fully checked.
+pub enum Command {
+    Login { verify: bool },
+    Config { action: ConfigAction },
+    Devices { search: str, format: Format },
+    Blocked { query: BlockedQuery },
+    Blocklist { query: BlocklistQuery },
+}
+
+/// A command and the global `--account-id` (empty when not given).
+pub struct Invocation {
+    pub command: Command,
+    pub account: str,
+}
+
+/// Every option, with its default. Values are checked when they are read.
+struct Options {
+    pub format: Format = Format.Text,
+    pub search: str = "",
+    pub days: i64 = 30,
+    pub since: str = "",
+    pub until: str = "",
+    pub statuses: Vec<Status> = [],
+    pub max_records: i64 = -1,
+    pub page_size: u64 = 1000,
+    pub summary: bool = false,
+    pub verify: bool = true,
+    pub account: str = "",
+}
+
+/// The usage text, printed for an unknown or missing command.
+pub const USAGE: str = "usage: agdns [--account-id ID] COMMAND ...\n  login [--no-verify]\n  config set-key KEY | set-url URL | clear-key | show [--format text|json]\n  devices [--search TEXT] [--format text|json]\n  blocked DEVICE... [--days N | --since T --until T] [--status S]... [--search TEXT] [--max-records N] [--page-size N] [--summary] [--format text|json]\n  blocklist DEVICE... [--days N | --since T --until T] [--page-size N]"
+
+/// Every status, in the order the API lists them.
+pub fn all_statuses() -> Vec<Status> {
+    [Status.RequestBlocked, Status.ResponseBlocked, Status.RequestAllowed, Status.ResponseAllowed, Status.Modified, Status.NoFilter].to_vec()
+}
+
+/// The API's name for a status.
+pub fn status_name(s: Status) -> str {
+    match s {
+        .RequestBlocked => "REQUEST_BLOCKED",
+        .ResponseBlocked => "RESPONSE_BLOCKED",
+        .RequestAllowed => "REQUEST_ALLOWED",
+        .ResponseAllowed => "RESPONSE_ALLOWED",
+        .Modified => "MODIFIED",
+        .NoFilter => "NONE",
+    }
+}
+
+/// The filtering statuses that count as blocked when `--status` is not given.
+pub fn blocked_statuses() -> Vec<Status> {
+    [Status.RequestBlocked, Status.ResponseBlocked].to_vec()
+}
+
+/// The status named `text`, if the API knows it.
+pub fn status_of(text: str) -> Option<Status> {
+    for s in all_statuses() {
+        if status_name(s.clone()) == text { return .Some(s) }
+    }
+    .None
+}
+
+/// Split `--name=value` into the name and the inline value.
+priv fn split_flag(arg: str) -> (str, Option<str>) {
+    let b: [u8] = arg
+    for i in 0..b.len() {
+        if b[i] == '=' { return (arg[0..i].clone(), .Some(arg[i + 1..b.len()].clone())) }
+    }
+    (arg.clone(), .None)
+}
+
+/// Set one option that takes a value. Unknown names fail.
+priv fn set_option(mut o: Options, name: str, value: str) fails { AppError } {
+    if name == "--format" {
+        if value == "text" { o.format = Format.Text } else if value == "json" { o.format = Format.Json } else { fail AppError.Usage { message: "--format must be text or json." } }
+    } else if name == "--search" {
+        o.search = value
+    } else if name == "--days" {
+        o.days = std.num.parse_i64(value.trim()) ?? fail AppError.Usage { message: "--days needs a whole number." }
+        if o.days < 1 { fail AppError.Usage { message: "--days must be 1 or more." } }
+    } else if name == "--since" {
+        o.since = value
+    } else if name == "--until" {
+        o.until = value
+    } else if name == "--status" {
+        o.statuses.push(status_of(value) ?? fail AppError.Usage { message: "Unknown status '$value'." })
+    } else if name == "--max-records" {
+        o.max_records = std.num.parse_i64(value.trim()) ?? fail AppError.Usage { message: "--max-records needs a whole number." }
+    } else if name == "--page-size" {
+        let n = std.num.parse_i64(value.trim()) ?? fail AppError.Usage { message: "--page-size needs a whole number." }
+        if n < 1 { fail AppError.Usage { message: "--page-size must be 1 or more." } }
+        o.page_size = n.to_u64()
+    } else if name == "--account-id" {
+        o.account = value
+    } else {
+        fail AppError.Usage { message: "Unknown option '$name'.\n$USAGE" }
+    }
+}
+
+/// `value` as an optional: empty text is absent.
+priv fn present(value: str) -> Option<str> {
+    if value.len() == 0 { .None } else { .Some(value) }
+}
+
+/// Parse the command line (without the program name). Options may come before or after the command.
+pub fn parse_args(argv: [str]) -> Invocation fails { AppError } {
+    let o = Options {}
+    let words: Vec<str> = []
+    let i: u64 = 0
+    while i < argv.len() {
+        let arg = argv[i].clone()
+        i += 1
+        if !arg.starts_with("--") {
+            words.push(arg)
+        } else {
+            let (name, inline) = split_flag(arg)
+            if name == "--summary" {
+                o.summary = true
+            } else if name == "--no-verify" {
+                o.verify = false
+            } else {
+                let value = if inline is .Some(v) { v } else {
+                    if i >= argv.len() { fail AppError.Usage { message: "$name needs a value." } }
+                    i += 1
+                    argv[i - 1].clone()
+                }
+                set_option(mut o, name, value)?
+            }
+        }
+    }
+    if words.len() == 0 { fail AppError.Usage { message: USAGE } }
+    let word = words[0].clone()
+    let rest: Vec<str> = []
+    for k in 1..words.len() { rest.push(words[k].clone()) }
+    let span = Span { days: o.days, since: present(o.since.clone()), until: present(o.until.clone()) }
+    let max: Option<u64> = if o.max_records < 0 { .None } else { .Some(o.max_records.to_u64()) }
+    let command = if word == "login" {
+        Command.Login { verify: o.verify }
+    } else if word == "config" {
+        Command.Config { action: config_action(rest, o.format)? }
+    } else if word == "devices" {
+        Command.Devices { search: o.search, format: o.format }
+    } else if word == "blocked" {
+        let statuses = if o.statuses.len() == 0 { blocked_statuses() } else { o.statuses.clone() }
+        Command.Blocked { query: BlockedQuery { targets: targets(rest)?, span: span, statuses: statuses, search: o.search.clone(), max_records: max, page_size: o.page_size, summary: o.summary, format: o.format } }
+    } else if word == "blocklist" {
+        Command.Blocklist { query: BlocklistQuery { targets: targets(rest)?, span: span, page_size: o.page_size } }
+    } else {
+        fail AppError.Usage { message: "Unknown command '$word'.\n$USAGE" }
+    }
+    Invocation { command: command, account: o.account.clone() }
+}
+
+/// The device names after a command; at least one is required.
+priv fn targets(rest: Vec<str>) -> Vec<str> fails { AppError } {
+    if rest.len() == 0 { fail AppError.Usage { message: "Name at least one device." } }
+    rest
+}
+
+/// `config` action and value.
+priv fn config_action(rest: Vec<str>, format: Format) -> ConfigAction fails { AppError } {
+    if rest.len() == 0 { fail AppError.Usage { message: "Usage: agdns config set-key|set-url|clear-key|show" } }
+    let action = rest[0].clone()
+    let value = if rest.len() > 1 { rest[1].clone() } else { "" }
+    if action == "set-key" {
+        if value.len() == 0 { fail AppError.Usage { message: "Usage: agdns config set-key <API_KEY>" } }
+        ConfigAction.SetKey { value: value }
+    } else if action == "set-url" {
+        if value.len() == 0 { fail AppError.Usage { message: "Usage: agdns config set-url <API_URL>" } }
+        ConfigAction.SetUrl { value: value }
+    } else if action == "clear-key" {
+        ConfigAction.ClearKey
+    } else if action == "show" {
+        ConfigAction.Show { format: format }
+    } else {
+        fail AppError.Usage { message: "Usage: agdns config set-key|set-url|clear-key|show" }
+    }
+}
+
+test "options may come before or after the command" {
+    let inv = parse_args(["blocked", "phone", "--days=7", "--format", "json", "--summary"])?
+    assert inv.account == ""
+    match inv.command {
+        .Blocked { query } => {
+            assert query.targets.len() == 1
+            assert query.span.days == 7
+            assert query.summary
+        },
+        .Login { .. } | .Config { .. } | .Devices { .. } | .Blocklist { .. } => assert false,
+    }
+}
+
+test "unknown statuses and formats are refused" {
+    assert (try parse_args(["blocked", "x", "--status", "BOGUS"])) is .Err(_)
+    assert (try parse_args(["devices", "--format", "xml"])) is .Err(_)
+}
+
+test "login reads --no-verify and the account is global" {
+    let inv = parse_args(["--account-id", "acc", "login", "--no-verify"])?
+    assert inv.account == "acc"
+    match inv.command {
+        .Login { verify } => assert !verify,
+        .Config { .. } | .Devices { .. } | .Blocked { .. } | .Blocklist { .. } => assert false,
+    }
+}

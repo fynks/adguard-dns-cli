@@ -1,32 +1,16 @@
 /// Entry point: parse the arguments, run one command, and report failures as `error:` lines.
 namespace agdns
 
-/// Run the command named by `argv`.
+/// Parse the arguments and run the command they name.
 fn dispatch(argv: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process, http.Client } fails { AppError, http.ClientError, std.Malformed, std.sys.IoError } {
-    let cli = parse(argv)?
-    if cli.command == "login" {
-        cmd_login(cli)?
-        return
-    }
-    if cli.command == "config" {
-        cmd_config(cli)?
-        return
-    }
-    if cli.command != "devices" && cli.command != "blocked" && cli.command != "blocklist" {
-        fail AppError.Usage { message: "Unknown command '${cli.command}'.\n$USAGE" }
-    }
-    let key = api_key()?
-    if key.len() == 0 {
-        fail AppError.Usage { message: "No API key found.\n  Set one with:  agdns config set-key <API_KEY>\n  Or export AGDNS_API_KEY=<API_KEY>." }
-    }
-    let api = ApiClient { base_url: api_url()?, api_key: key, account_id: cli.account_id.clone() }
+    let inv = parse_args(argv)?
     let now_ms = std.time.wall_ns() / 1000000
-    if cli.command == "devices" {
-        cmd_devices(cli, api)?
-    } else if cli.command == "blocked" {
-        cmd_blocked(cli, api, now_ms)?
-    } else {
-        cmd_blocklist(cli, api, now_ms)?
+    match inv.command {
+        .Login { verify } => cmd_login(verify, inv.account.clone())?,
+        .Config { action } => cmd_config(action)?,
+        .Devices { search, format } => cmd_devices(search, format, inv.account.clone())?,
+        .Blocked { query } => cmd_blocked(query, inv.account.clone(), now_ms)?,
+        .Blocklist { query } => cmd_blocklist(query, inv.account.clone(), now_ms)?,
     }
 }
 

@@ -1,0 +1,139 @@
+/// Calendar arithmetic and the CLI's time syntax, in plain integers: no clock, locale or zone database.
+namespace agdns
+
+/// Milliseconds in a day.
+pub const DAY_MS: i64 = 86400000
+
+/// Days from 1970-01-01 to a proleptic Gregorian date (Howard Hinnant's algorithm).
+pub fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year }
+    let era = (if y >= 0 { y } else { y - 399 }) / 400
+    let yoe = y - era * 400
+    let mp = if month > 2 { month - 3 } else { month + 9 }
+    let doy = (153 * mp + 2) / 5 + day - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    era * 146097 + doe - 719468
+}
+
+/// The `(year, month, day)` of a day count since 1970-01-01.
+pub fn civil_from_days(days: i64) -> (i64, i64, i64) {
+    let z = days + 719468
+    let era = (if z >= 0 { z } else { z - 146096 }) / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    let y = yoe + era * 400
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+/// `v` left-padded with zeros to `width` characters.
+pub fn zero_pad(v: i64, width: u64) -> str {
+    let out: str = "${v}"
+    while out.len() < width { out = "0${out}" }
+    out
+}
+
+/// UTC `YYYY-MM-DD HH:MM:SS` for Unix milliseconds; empty for 0, as the Python CLI printed.
+pub fn format_millis(ms: i64) -> str {
+    if ms == 0 { return "" }
+    let secs = ms / 1000
+    let rest = secs % 86400
+    let (y, m, d) = civil_from_days(secs / 86400)
+    let date = "${zero_pad(y, 4)}-${zero_pad(m, 2)}-${zero_pad(d, 2)}"
+    let clock = "${zero_pad(rest / 3600, 2)}:${zero_pad(rest % 3600 / 60, 2)}:${zero_pad(rest % 60, 2)}"
+    "${date} ${clock}"
+}
+
+/// The `n`-digit decimal number at `b[at..at + n]`, or `None` when a byte is not a digit or the slice is short.
+priv fn digits(b: [u8], at: u64, n: u64) -> Option<i64> {
+    if at + n > b.len() { return .None }
+    let v: i64 = 0
+    for i in 0..n {
+        let c = b[at + i]
+        if c < '0' || c > '9' { return .None }
+        v = v * 10 + (c - '0').to_i64()
+    }
+    .Some(v)
+}
+
+/// Unix milliseconds for a CLI time. Digits are epoch seconds. Otherwise the form is `YYYY-MM-DD`,
+/// optionally followed by `T` or a space, `HH:MM[:SS[.fff]]`, and `Z` or `±HH:MM`. No zone means UTC.
+pub fn parse_time(text: str) -> i64 fails { AppError } {
+    let s = text.trim()
+    let b: [u8] = s
+    let n = b.len()
+    let bad = AppError.Usage { message: "Invalid time \"$s\". Use YYYY-MM-DD or an ISO-8601 timestamp." }
+    if n > 0 && n <= 12 {
+        if digits(b, 0, n) is .Some(secs) { return secs * 1000 }
+    }
+    if n < 10 || b[4] != '-' || b[7] != '-' { fail bad }
+    let year = digits(b, 0, 4) ?? fail bad
+    let month = digits(b, 5, 2) ?? fail bad
+    let day = digits(b, 8, 2) ?? fail bad
+    if month < 1 || month > 12 || day < 1 || day > 31 { fail bad }
+
+    let clock: i64 = 0
+    let ms: i64 = 0
+    let offset: i64 = 0
+    if n > 10 {
+        if b[10] != 'T' && b[10] != ' ' && b[10] != 't' { fail bad }
+        if n < 16 || b[13] != ':' { fail bad }
+        let hh = digits(b, 11, 2) ?? fail bad
+        let mm = digits(b, 14, 2) ?? fail bad
+        let ss: i64 = 0
+        let pos: u64 = 16
+        if pos < n && b[pos] == ':' {
+            ss = digits(b, pos + 1, 2) ?? fail bad
+            pos = 19
+            if pos < n && b[pos] == '.' {
+                pos += 1
+                let start = pos
+                while pos < n && b[pos] >= '0' && b[pos] <= '9' { pos += 1 }
+                if pos == start { fail bad }
+                let take: u64 = if pos - start < 3 { pos - start } else { 3 }
+                let scale: i64 = 1
+                for _ in take..3 { scale *= 10 }
+                ms = (digits(b, start, take) ?? fail bad) * scale
+            }
+        }
+        if pos < n && (b[pos] == 'Z' || b[pos] == 'z') {
+            pos += 1
+        } else if pos < n && (b[pos] == '+' || b[pos] == '-') {
+            if pos + 6 > n || b[pos + 3] != ':' { fail bad }
+            let sign: i64 = if b[pos] == '-' { -1 } else { 1 }
+            let oh = digits(b, pos + 1, 2) ?? fail bad
+            let om = digits(b, pos + 4, 2) ?? fail bad
+            offset = sign * (oh * 3600 + om * 60)
+            pos += 6
+        }
+        if pos != n || hh > 23 || mm > 59 || ss > 60 { fail bad }
+        clock = hh * 3600 + mm * 60 + ss
+    }
+    let days = days_from_civil(year, month, day)
+    let (y2, m2, d2) = civil_from_days(days)
+    if y2 != year || m2 != month || d2 != day { fail bad }
+    (days * 86400 + clock - offset) * 1000 + ms
+}
+
+test "dates round-trip through civil days" {
+    assert days_from_civil(1970, 1, 1) == 0
+    assert civil_from_days(0) == (1970, 1, 1)
+    let (y, m, d) = civil_from_days(days_from_civil(2026, 12, 30))
+    assert y == 2026 && m == 12 && d == 30
+}
+
+test "CLI times parse as UTC milliseconds" {
+    assert parse_time("1700000000")? == 1700000000000
+    assert parse_time("2026-12-30")? == days_from_civil(2026, 12, 30) * DAY_MS
+    assert parse_time("2026-12-30T01:00:00+01:00")? == days_from_civil(2026, 12, 30) * DAY_MS
+    assert (try parse_time("2026-02-30")) is .Err(_)
+    assert (try parse_time("nonsense")) is .Err(_)
+}
+
+test "millis format as the Python CLI printed them" {
+    assert format_millis(0) == ""
+    assert format_millis(1767052800000) == "2025-12-30 00:00:00"
+}
