@@ -2,7 +2,7 @@
 namespace agdns
 
 /// Parse the arguments and run the command they name.
-fn dispatch(argv: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process, http.Client } fails { AppError, http.ClientError, std.Malformed, std.sys.IoError } {
+fn dispatch(argv: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process, http.Client } fails { AppError, std.Malformed, std.sys.IoError } {
     let inv = parse_args(argv)?
     let now_ms = std.time.wall_ns() / 1000000
     match inv.command {

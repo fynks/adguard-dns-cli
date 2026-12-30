@@ -1,9 +1,6 @@
 /// The five commands. Each takes checked arguments from `args.blood` and writes to stdout.
 namespace agdns
 
-/// Page size used for query-log requests unless `--page-size` is given.
-pub const PAGE_LIMIT: u64 = 1000
-
 /// Write one line to stdout.
 priv fn line(s: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
     std.sys.Stdio.write_out("${s}\n")?
@@ -194,7 +191,7 @@ priv fn read_key(hidden: bool) -> str needs { std.sys.Stdio, std.sys.Process } f
 }
 
 /// `login`: read the API key (hidden when typed), check it against the API unless `verify` is off, and store it.
-pub fn cmd_login(verify: bool, account: str) needs { http.Client, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { AppError, http.ClientError, std.Malformed, std.sys.IoError } {
+pub fn cmd_login(verify: bool, account: str) needs { http.Client, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { AppError, std.Malformed, std.sys.IoError } {
     let interactive = std.sys.Stdio.is_tty(0i32)
     if interactive { std.sys.Stdio.write_err_bytes("AdGuard DNS API key: ")? }
     let key = read_key(interactive)?
@@ -207,7 +204,7 @@ pub fn cmd_login(verify: bool, account: str) needs { http.Client, std.sys.Clock,
 }
 
 /// `devices`: list the account's devices as text or JSON.
-pub fn cmd_devices(search: str, format: Format, account: str) needs { http.Client, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { AppError, http.ClientError, std.Malformed, std.sys.IoError } {
+pub fn cmd_devices(search: str, format: Format, account: str) needs { http.Client, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { AppError, std.Malformed, std.sys.IoError } {
     let devices = list_devices(connect(account)?, search)?
     match format {
         .Json => line(std.json.encode<Vec<Device>>(devices))?,
@@ -361,7 +358,7 @@ priv fn pairs_json(pairs: [(str, u64)]) -> str {
 }
 
 /// `blocked`: stream the query log for the devices, then print a table or JSON.
-pub fn cmd_blocked(q: BlockedQuery, account: str, now_ms: i64) needs { http.Client, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { AppError, http.ClientError, std.Malformed, std.sys.IoError } {
+pub fn cmd_blocked(q: BlockedQuery, account: str, now_ms: i64) needs { http.Client, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { AppError, std.Malformed, std.sys.IoError } {
     let api = connect(account)?
     let (from, to) = time_range(q.span.clone(), now_ms)?
     let infos = resolve_devices(list_devices(api.clone(), "")?, q.targets.view_of())?
@@ -444,7 +441,7 @@ pub fn cmd_blocked(q: BlockedQuery, account: str, now_ms: i64) needs { http.Clie
 }
 
 /// `blocklist`: the domains blocked for the devices, one per line, deduplicated.
-pub fn cmd_blocklist(q: BlocklistQuery, account: str, now_ms: i64) needs { http.Client, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { AppError, http.ClientError, std.Malformed, std.sys.IoError } {
+pub fn cmd_blocklist(q: BlocklistQuery, account: str, now_ms: i64) needs { http.Client, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { AppError, std.Malformed, std.sys.IoError } {
     let api = connect(account)?
     let (from, to) = time_range(q.span.clone(), now_ms)?
     let ids: Vec<str> = []
