@@ -458,7 +458,7 @@ pub fn cmd_blocked(cli: Cli, api: ApiClient, now_ms: i64) needs { http.Client, s
 
     while more {
         let params = query_params(from, to, ids.view_of(), statuses.view_of(), cli.search, limit, cursor)
-        let page: QueryLogPage = get_json<QueryLogPage>(api, "/oapi/v1/query_log", params)?
+        let page = query_page_of(get_json<WireQueryLogPage>(api, "/oapi/v1/query_log", params)?)
         if page.items.len() == 0 { break }
         for item in page.items {
             if reached(cli.max_records, acc.total) {
@@ -523,7 +523,7 @@ pub fn cmd_blocklist(cli: Cli, api: ApiClient, now_ms: i64) needs { http.Client,
         let params: Vec<(str, str)> = [("time_from_millis", "${from}"), ("time_to_millis", "${to}"), ("limit", "${cli.page_size}")]
         for id in ids { params.push(("devices", id.clone())) }
         if cursor.len() > 0 { params.push(("cursor", cursor)) }
-        let page: StatsPage = get_json<StatsPage>(api, "/oapi/v1/stats/domains", params)?
+        let page = stats_page_of(get_json<WireStatsPage>(api, "/oapi/v1/stats/domains", params)?)
         if page.stats.len() == 0 { break }
         let out: str = ""
         for stat in page.stats {

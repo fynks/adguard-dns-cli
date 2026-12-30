@@ -27,19 +27,16 @@ pub struct Device {
 }
 
 /// A cursor pointing at the next page, if any.
-@derive(std.Json)
 pub struct NextCursor {
     pub page_cursor: str = "",
 }
 
 /// The `navigation` block used by the device and statistics endpoints.
-@derive(std.Json)
 pub struct Navigation {
     pub next: NextCursor = NextCursor {},
 }
 
 /// One page of devices.
-@derive(std.Json)
 pub struct DevicePage {
     pub items: Vec<Device> = [],
     pub navigation: Navigation = Navigation {},
@@ -65,7 +62,6 @@ pub struct QueryLogItem {
 }
 
 /// A page descriptor of the query log: the page number and the cursor that reaches it.
-@derive(std.Json)
 pub struct PageDescriptor {
     pub page_number: u64 = 0,
     pub page_cursor: str = "",
@@ -73,14 +69,13 @@ pub struct PageDescriptor {
 }
 
 /// One page of the query log.
-@derive(std.Json)
 pub struct QueryLogPage {
     pub items: Vec<QueryLogItem> = [],
     pub pages: Vec<PageDescriptor> = [],
 }
 
 /// Query totals for one domain.
-@derive(std.Json, Copy)
+@derive(Copy)
 pub struct DomainValue {
     pub queries: u64 = 0,
     pub blocked: u64 = 0,
@@ -88,17 +83,186 @@ pub struct DomainValue {
 }
 
 /// Per-domain statistics.
-@derive(std.Json)
 pub struct DomainStat {
     pub domain: str = "",
     pub value: DomainValue = DomainValue {},
 }
 
 /// One page of per-domain statistics.
-@derive(std.Json)
 pub struct StatsPage {
     pub stats: Vec<DomainStat> = [],
     pub navigation: Navigation = Navigation {},
+}
+
+// Wire shapes. The API sends `null` for values it has no data for, and Blood's JSON decoder only
+// accepts `null` for `Option` fields, so every field here is optional. The `*_of` functions turn
+// these into the plain types above, with empty defaults.
+
+@derive(std.Json)
+pub struct WireDevice {
+    pub id: Option<str>,
+    pub name: Option<str>,
+    pub dns_server_id: Option<str>,
+    pub device_type: Option<str>,
+}
+
+@derive(std.Json)
+pub struct WireNextCursor {
+    pub page_cursor: Option<str>,
+}
+
+@derive(std.Json)
+pub struct WireNavigation {
+    pub next: Option<WireNextCursor>,
+}
+
+@derive(std.Json)
+pub struct WireDevicePage {
+    pub items: Option<Vec<WireDevice>>,
+    pub navigation: Option<WireNavigation>,
+}
+
+@derive(std.Json)
+pub struct WireFilteringInfo {
+    pub filtering_status: Option<str>,
+    pub filter_rule: Option<str>,
+    pub filtering_category_id: Option<str>,
+    pub blocked_service_id: Option<str>,
+}
+
+@derive(std.Json)
+pub struct WireQueryLogItem {
+    pub time_millis: Option<i64>,
+    pub domain: Option<str>,
+    pub device_id: Option<str>,
+    pub category_type: Option<str>,
+    pub filtering_info: Option<WireFilteringInfo>,
+}
+
+@derive(std.Json)
+pub struct WirePageDescriptor {
+    pub page_number: Option<u64>,
+    pub page_cursor: Option<str>,
+    pub current: Option<bool>,
+}
+
+@derive(std.Json)
+pub struct WireQueryLogPage {
+    pub items: Option<Vec<WireQueryLogItem>>,
+    pub pages: Option<Vec<WirePageDescriptor>>,
+}
+
+@derive(std.Json)
+pub struct WireDomainValue {
+    pub queries: Option<u64>,
+    pub blocked: Option<u64>,
+    pub companies: Option<u64>,
+}
+
+@derive(std.Json)
+pub struct WireDomainStat {
+    pub domain: Option<str>,
+    pub value: Option<WireDomainValue>,
+}
+
+@derive(std.Json)
+pub struct WireStatsPage {
+    pub stats: Option<Vec<WireDomainStat>>,
+    pub navigation: Option<WireNavigation>,
+}
+
+/// A device from the wire, with empty strings for absent values.
+pub fn device_of(w: WireDevice) -> Device {
+    Device {
+        id: w.id ?? "",
+        name: w.name ?? "",
+        dns_server_id: w.dns_server_id ?? "",
+        device_type: w.device_type ?? "",
+    }
+}
+
+/// The `navigation` block from the wire; an empty cursor when there is no next page.
+pub fn navigation_of(w: Option<WireNavigation>) -> Navigation {
+    let cursor: str = ""
+    if w is .Some(nav) {
+        if nav.next is .Some(next) {
+            cursor = next.page_cursor ?? ""
+        }
+    }
+    Navigation { next: NextCursor { page_cursor: cursor } }
+}
+
+/// A device page from the wire.
+pub fn device_page_of(w: WireDevicePage) -> DevicePage {
+    let items: Vec<Device> = []
+    if w.items is .Some(list) {
+        for i in 0..list.len() { items.push(device_of(list[i].clone())) }
+    }
+    DevicePage { items: items, navigation: navigation_of(w.navigation) }
+}
+
+/// A query-log entry from the wire.
+pub fn query_item_of(w: WireQueryLogItem) -> QueryLogItem {
+    let info = FilteringInfo {}
+    if w.filtering_info is .Some(f) {
+        info = FilteringInfo {
+            filtering_status: f.filtering_status ?? "",
+            filter_rule: f.filter_rule ?? "",
+            filtering_category_id: f.filtering_category_id ?? "",
+            blocked_service_id: f.blocked_service_id ?? "",
+        }
+    }
+    QueryLogItem {
+        time_millis: w.time_millis ?? 0,
+        domain: w.domain ?? "",
+        device_id: w.device_id ?? "",
+        category_type: w.category_type ?? "",
+        filtering_info: info,
+    }
+}
+
+/// A page descriptor from the wire.
+pub fn page_descriptor_of(w: WirePageDescriptor) -> PageDescriptor {
+    PageDescriptor {
+        page_number: w.page_number ?? 0,
+        page_cursor: w.page_cursor ?? "",
+        current: w.current ?? false,
+    }
+}
+
+/// A query-log page from the wire.
+pub fn query_page_of(w: WireQueryLogPage) -> QueryLogPage {
+    let items: Vec<QueryLogItem> = []
+    if w.items is .Some(list) {
+        for i in 0..list.len() { items.push(query_item_of(list[i].clone())) }
+    }
+    let pages: Vec<PageDescriptor> = []
+    if w.pages is .Some(list) {
+        for i in 0..list.len() { pages.push(page_descriptor_of(list[i].clone())) }
+    }
+    QueryLogPage { items: items, pages: pages }
+}
+
+/// A per-domain statistic from the wire.
+pub fn domain_stat_of(w: WireDomainStat) -> DomainStat {
+    let value = DomainValue { queries: 0, blocked: 0, companies: 0 }
+    if w.value is .Some(v) {
+        value = DomainValue {
+            queries: v.queries ?? 0,
+            blocked: v.blocked ?? 0,
+            companies: v.companies ?? 0,
+        }
+    }
+    DomainStat { domain: w.domain ?? "", value: value }
+}
+
+/// A statistics page from the wire.
+pub fn stats_page_of(w: WireStatsPage) -> StatsPage {
+    let stats: Vec<DomainStat> = []
+    if w.stats is .Some(list) {
+        for i in 0..list.len() { stats.push(domain_stat_of(list[i].clone())) }
+    }
+    StatsPage { stats: stats, navigation: navigation_of(w.navigation) }
 }
 
 /// Connection settings for one command.
@@ -219,7 +383,7 @@ pub fn list_devices(api: ApiClient, search: str) -> Vec<Device> needs { http.Cli
         let params: Vec<(str, str)> = [("limit", "1000")]
         if search.len() > 0 { params.push(("search", search.clone())) }
         if cursor.len() > 0 { params.push(("cursor", cursor)) }
-        let page: DevicePage = get_json<DevicePage>(api, "/oapi/v2/devices", params)?
+        let page = device_page_of(get_json<WireDevicePage>(api, "/oapi/v2/devices", params)?)
         for device in page.items { out.push(device.clone()) }
         cursor = page.navigation.next.page_cursor
         if cursor.len() == 0 || !seen.insert(cursor.clone()) { more = false }
@@ -308,4 +472,31 @@ test "devices match by ID, then exact name, then case-insensitive name" {
     assert match_devices(devices, "dev1").len() == 1
     assert match_devices(devices, "Phone")[0].id == "dev1"
     assert match_devices(devices, "PHONE").len() == 2
+}
+
+test "null fields in a device page decode as empty values" {
+    let raw = std.json.decode<WireDevicePage>("{\"items\":[{\"id\":\"d1\",\"name\":null,\"dns_server_id\":null}],\"navigation\":null}")?
+    let page = device_page_of(raw)
+    assert page.items.len() == 1
+    assert page.items[0].id == "d1"
+    assert page.items[0].name == ""
+    assert page.navigation.next.page_cursor == ""
+}
+
+test "null fields in a query-log page decode as empty values" {
+    let raw = std.json.decode<WireQueryLogPage>("{\"items\":[{\"time_millis\":null,\"domain\":\"x.example\",\"filtering_info\":null}],\"pages\":null}")?
+    let page = query_page_of(raw)
+    assert page.items.len() == 1
+    assert page.items[0].domain == "x.example"
+    assert page.items[0].time_millis == 0
+    assert page.items[0].filtering_info.filtering_status == ""
+    assert page.pages.len() == 0
+}
+
+test "null values in statistics decode as empty values" {
+    let raw = std.json.decode<WireStatsPage>("{\"stats\":[{\"domain\":\"a.example\",\"value\":null}],\"navigation\":{\"next\":null}}")?
+    let page = stats_page_of(raw)
+    assert page.stats.len() == 1
+    assert page.stats[0].value.blocked == 0
+    assert page.navigation.next.page_cursor == ""
 }
