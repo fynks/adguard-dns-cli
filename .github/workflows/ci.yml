@@ -76,11 +76,7 @@ jobs:
           ls -l bin/agdns
 
       - name: Smoke test
-        run: |
-          env AGDNS_CONFIG_DIR="$RUNNER_TEMP/agdns-smoke" bin/agdns config show
-          env AGDNS_CONFIG_DIR="$RUNNER_TEMP/agdns-smoke" bin/agdns config set-url https://example.invalid/
-          env AGDNS_CONFIG_DIR="$RUNNER_TEMP/agdns-smoke" bin/agdns config show --format json
-          env AGDNS_CONFIG_DIR="$RUNNER_TEMP/agdns-smoke" bin/agdns devices; test $? -eq 1
+        run: scripts/smoke.sh bin/agdns
 
       - name: Upload the binary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
