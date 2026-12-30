@@ -11,6 +11,12 @@ priv fn wline(mut w: std.io.StdoutWriter, s: str) needs { std.sys.Stdio } fails 
     std.io.StdoutWriter.write_str(mut w, "${s}\n")?
 }
 
+/// A progress note on standard error. It is shown only when standard error is a terminal, so scripts see
+/// no extra output.
+priv fn progress(text: str) needs { std.sys.Stdio } {
+    if std.sys.Stdio.is_tty(2i32) { std.sys.Stdio.eprintln(text) }
+}
+
 /// Width of `s` in characters (UTF-8 code points), used for column alignment.
 pub fn width_of(s: str) -> u64 {
     let b: [u8] = s
@@ -377,7 +383,7 @@ priv const URL_FLUSH_BYTES: u64 = 65536
 /// `blocked --url-only`: write each unique blocked domain to `blocked-urls.txt` as it arrives, batched in a
 /// buffer, so the list is never built in memory. The file replaces any earlier one only when the run completes. On an error
 /// the partial file is removed and the earlier file is left alone.
-priv fn write_urls(api: Api, from: i64, to: i64, ids: [str], statuses: [str], search: str, max_records: Option<u64>, page_size: u64) -> u64 needs { http.Client, std.sys.Clock, std.sys.Fs } fails { AppError, std.Malformed, std.sys.IoError } {
+priv fn write_urls(api: Api, from: i64, to: i64, ids: [str], statuses: [str], search: str, max_records: Option<u64>, page_size: u64) -> u64 needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { AppError, std.Malformed, std.sys.IoError } {
     let file = std.sys.AtomicFile.create("blocked-urls.txt", 420)?
     let limit = page_limit(page_size, max_records)
     let cursor: Option<str> = .None
@@ -407,6 +413,7 @@ priv fn write_urls(api: Api, from: i64, to: i64, ids: [str], statuses: [str], se
                     }
                 }
             }
+            progress("Fetched ${total} entries, ${unique} unique domains so far")
             if reached(max_records, total) { break }
             let next = advance(mut seen_cursors, page_after(.Pages, page))
             if next is .None { break }
@@ -478,6 +485,9 @@ pub fn cmd_blocked(q: BlockedQuery, account: str, now_ms: i64) needs { http.Clie
                 tally(mut totals, item)
                 if !json { items.push(item) }
             }
+            // Send each page as soon as it is read, so JSON streams and the user sees progress.
+            if json { std.io.StdoutWriter.flush(mut out)? }
+            progress("Fetched ${totals.total} entries so far")
             if reached(q.max_records, totals.total) { break }
             let next = advance(mut seen, page_after(.Pages, page))
             if next is .None { break }
