@@ -68,7 +68,14 @@ pub fn save(cfg: Config) needs { std.sys.Env, std.sys.Fs } fails { AppError, std
     let text = std.json.encode<Config>(cfg)
     let bytes: [u8] = text
     let file = std.sys.AtomicFile.create(path, 384)?
-    std.sys.AtomicFile.write_all(file, bytes)?
+    try {
+        std.sys.AtomicFile.write_all(file, bytes)?
+    } catch {
+        e => {
+            std.sys.AtomicFile.abort(move file)
+            fail e
+        },
+    }
     std.sys.AtomicFile.commit(move file)?
 }
 

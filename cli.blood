@@ -304,7 +304,7 @@ priv fn query_params(from: i64, to: i64, ids: [str], statuses: [str], search: st
     for id in ids { p.push(("devices", id.clone())) }
     for s in statuses { p.push(("statuses", s.clone())) }
     if search.len() > 0 { p.push(("search", search.clone())) }
-    if cursor.len() > 0 { p.push(("cursor", cursor)) }
+    if cursor.len() > 0 { p.push(("cursor", cursor.clone())) }
     p
 }
 
@@ -411,7 +411,7 @@ pub fn cmd_blocked(cli: Cli, api: ApiClient, now_ms: i64) needs { http.Client, s
                 let sep = if acc.total == 1 { "\n    " } else { ",\n    " }
                 std.sys.Stdio.write_out("${sep}${std.json.encode<QueryLogItem>(item)}")?
             } else {
-                items.push(item)
+                items.push(item.clone())
             }
         }
         if !more || reached(cli.max_records, acc.total) { break }
@@ -462,7 +462,7 @@ pub fn cmd_blocklist(cli: Cli, api: ApiClient, now_ms: i64) needs { http.Client,
     let more = true
     while more {
         let params: Vec<(str, str)> = [("time_from_millis", "${from}"), ("time_to_millis", "${to}"), ("limit", "${cli.page_size}")]
-        for id in ids { params.push(("devices", id)) }
+        for id in ids { params.push(("devices", id.clone())) }
         if cursor.len() > 0 { params.push(("cursor", cursor)) }
         let page: StatsPage = get_json<StatsPage>(api, "/oapi/v1/stats/domains", params)?
         if page.stats.len() == 0 { break }
@@ -496,7 +496,7 @@ test "config takes an action and an optional value" {
 }
 
 test "unknown statuses are refused" {
-    assert parse(["blocked", "x", "--status", "BOGUS"]) is .Err(_)
+    assert (try parse(["blocked", "x", "--status", "BOGUS"])) is .Err(_)
 }
 
 test "top domains are ordered by count, then name" {

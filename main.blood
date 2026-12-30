@@ -46,7 +46,7 @@ fn run(argv: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sy
 
 /// The program entry point. Services come from the host; requests go through `http.Client`.
 pub fn main() -> u8 {
-    provide { std.sys.Host, http.Client.Host, http.Client.Decompress(8388608) } {
+    provide { http.Client.Host } {
         run(std.os.args())
     }
 }
