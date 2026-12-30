@@ -3,7 +3,6 @@
 `agdns` is a command-line client for the [AdGuard DNS API](https://adguard-dns.io/kb/private-dns/api/overview/).
 It is written in [Blood](https://blood-lang.org/) and builds to one native Linux x86-64 binary with no runtime dependencies.
 
-- `blocklist` prints the distinct blocked domains for one or more devices, one per line. Use it to build hosts-style blocklists.
 - `blocked` lists every blocked query with its time, domain, rule, and status. Use it to investigate short time ranges.
 - `devices` lists the devices on your account and their IDs.
 
@@ -78,11 +77,6 @@ agdns devices
 agdns devices --search phone
 agdns devices --format json
 
-# Blocked domains: one per line, deduplicated (default: last 30 days)
-agdns blocklist "My Phone" > myphone-blocklist.txt
-agdns blocklist "My Phone" --days 7
-agdns blocklist "My Phone" "Living Room TV"           # several devices, merged
-
 # Blocked queries with timestamps and rules
 agdns blocked "My Phone"
 agdns blocked "My Phone" --since 2026-05-01 --until 2026-05-31
@@ -93,7 +87,7 @@ agdns blocked "My Phone" --format json > blocked.json
 agdns blocked "My Phone" --url-only                  # unique domains to ./blocked-urls.txt
 
 # Use a device ID instead of a name
-agdns blocklist dev111
+agdns blocked dev111
 ```
 
 ### Device names
@@ -103,7 +97,7 @@ If a name matches more than one device, `agdns` lists the candidates and stops. 
 
 ### Time ranges
 
-`--days`, `--since`, and `--until` work the same way on `blocklist` and `blocked`.
+`--days`, `--since`, and `--until` apply to `blocked`.
 
 - `--days N` looks back N days from now. N must be 1 or more.
 - `--since` and `--until` accept `YYYY-MM-DD`, an ISO 8601 timestamp (`2026-05-01T10:00:00Z`), or epoch seconds.
@@ -115,7 +109,6 @@ If a name matches more than one device, `agdns` lists the candidates and stops. 
 | Command | Description |
 | --- | --- |
 | `agdns devices` | List devices. Options: `--search`, `--format text\|json` |
-| `agdns blocklist <device>...` | Deduplicated blocked domains, one per line |
 | `agdns blocked <device>...` | Blocked queries with detail |
 | `agdns login` | Save an API key after checking it |
 | `agdns config show` | Show the config file, the API URL, and where the key came from |
@@ -124,16 +117,6 @@ If a name matches more than one device, `agdns` lists the candidates and stops. 
 | `agdns config clear-key` | Remove the saved API key |
 
 Options that a command does not use are an error, so a flag is never ignored silently.
-
-### `blocklist` options
-
-| Option | Default | Description |
-| --- | --- | --- |
-| `--days N` | `30` | Look back N days |
-| `--since`, `--until` | | Explicit time range |
-| `--page-size N` | `1000` | Entries per API request, 1 to 1000 |
-
-`blocklist` reads the per-domain statistics endpoint, so it fetches much less than `blocked`.
 
 ### `blocked` options
 
@@ -165,7 +148,6 @@ Every request sends `Authorization: ApiKey <key>`. Pass `--account-id ID` before
 It is sent as `X-Account-Id`.
 
 - `GET /oapi/v2/devices` resolves device names to IDs.
-- `GET /oapi/v1/stats/domains` returns per-domain counts. `blocklist` uses the entries with `blocked > 0`.
 - `GET /oapi/v1/query_log` returns the query log for a time range. `blocked` uses it.
 
 `agdns` retries connection errors, HTTP 429, and HTTP 5xx responses. It makes up to three attempts in total. It honours `Retry-After`,

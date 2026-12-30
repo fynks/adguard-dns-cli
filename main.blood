@@ -12,7 +12,6 @@ fn dispatch(argv: [str]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys
         .Config { action } => cmd_config(action)?,
         .Devices { search, format } => cmd_devices(search, format, inv.account)?,
         .Blocked { query } => cmd_blocked(query, inv.account, now_ms)?,
-        .Blocklist { query } => cmd_blocklist(query, inv.account, now_ms)?,
     }
 }
 

@@ -6,6 +6,17 @@ priv fn line(s: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
     std.sys.Stdio.write_out("${s}\n")?
 }
 
+/// Write one line through a buffered stdout writer. The writer flushes in large chunks.
+priv fn wline(mut w: std.io.StdoutWriter, s: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.io.StdoutWriter.write_str(mut w, "${s}\n")?
+}
+
+/// A progress note on standard error. It is shown only when standard error is a terminal, so scripts see
+/// no extra output.
+priv fn progress(text: str) needs { std.sys.Stdio } {
+    if std.sys.Stdio.is_tty(2i32) { std.sys.Stdio.eprintln(text) }
+}
+
 /// Width of `s` in characters (UTF-8 code points), used for column alignment.
 pub fn width_of(s: str) -> u64 {
     let b: [u8] = s
@@ -19,7 +30,9 @@ pub fn width_of(s: str) -> u64 {
 /// `s` padded with spaces on the right to `width` characters.
 pub fn pad_right(s: str, width: u64) -> str {
     let out: str = s.clone()
-    while width_of(out) < width { out.push(" ") }
+    let have = width_of(s)
+    let n: u64 = if width > have { width - have } else { 0 }
+    for _ in 0..n { out.push(" ") }
     out
 }
 
@@ -56,7 +69,8 @@ pub fn list_devices(api: Api, search: str) -> Vec<Device> needs { http.Client, s
         if search.len() > 0 { params.push(("search", search.clone())) }
         if cursor is .Some(c) { params.push(("cursor", c.clone())) }
         let page = fetch_json(api, "/oapi/v2/devices", params)?
-        for d in elements(page, "items") { out.push(device_of(d)) }
+        let found = elements(page, "items")
+        for d in move found { out.push(device_of(move d)) }
         let next = advance(mut seen, page_after(.Navigation, page))
         if next is .None { break }
         cursor = next
@@ -113,7 +127,7 @@ priv fn resolve_devices(devices: [Device], names: [str]) -> Vec<Device> fails { 
         if !seen_names.insert(name.clone()) { continue }
         let device = resolve_device(devices, name)?
         let known = false
-        for d in found.clone() { if d.id == device.id { known = true } }
+        for i in 0..found.len() { if found[i].id == device.id { known = true } }
         if !known { found.push(device) }
     }
     found
@@ -218,7 +232,9 @@ pub fn cmd_devices(search: str, format: Format, account: str) needs { http.Clien
             }
             let width: u64 = 0
             for d in devices { if width_of(d.id) > width { width = width_of(d.id) } }
-            for d in devices { line("${pad_right(d.id, width)}  ${d.name}  [${d.device_type}]")? }
+            let out = std.io.StdoutWriter.new()
+            for d in devices { wline(mut out, "${pad_right(d.id, width)}  ${d.name}  [${d.device_type}]")? }
+            std.io.StdoutWriter.finish(move out)?
         },
     }
 }
@@ -306,37 +322,46 @@ priv fn cell(item: QueryLogItem, col: u64) -> str {
     item.filtering_info.blocked_service_id.clone()
 }
 
-/// One printed row: cells padded to `widths`, joined with two spaces, trailing spaces removed.
+/// One printed row: cells padded to `widths`, joined with two spaces. The last cell is not padded,
+/// and its trailing spaces are dropped.
 priv fn row_text(cells: [str], widths: [u64]) -> str {
     let out: str = ""
+    if cells.len() == 0 { return out }
+    let last = cells.len() - 1
     for c in 0..cells.len() {
         if c > 0 { out.push("  ") }
-        out.push(pad_right(cells[c], widths[c]))
+        if c == last {
+            let t: str = cells[c].clone()
+            while t.len() > 0 && t.ends_with(" ") { t = t[0..t.len() - 1].clone() }
+            out.push(t)
+        } else {
+            out.push(pad_right(cells[c], widths[c]))
+        }
     }
-    while out.len() > 0 && out.ends_with(" ") { out = out[0..out.len() - 1].clone() }
     out
 }
 
-/// Print the query-log table, each column as wide as its widest cell.
-priv fn print_table(items: [QueryLogItem]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+/// Print the query-log table, each column as wide as its widest cell. Each cell is computed once.
+priv fn print_table(mut w: std.io.StdoutWriter, items: [QueryLogItem]) needs { std.sys.Stdio } fails { std.sys.IoError } {
     if items.len() == 0 { return }
     let headers: [str] = ["TIME", "DOMAIN", "STATUS", "CATEGORY", "RULE"]
     let widths: Vec<u64> = [4, 6, 6, 8, 4]
-    for i in 0..items.len() {
-        for c in 0..5 {
-            let w = width_of(cell(items[i], c))
-            if w > widths[c] { widths[c] = w }
-        }
-    }
-    line(row_text(headers, widths.view_of()))?
-    let rules: Vec<str> = []
-    for w in widths.clone() { rules.push(dashes(w)) }
-    line(row_text(rules.view_of(), widths.view_of()))?
+    let rows: Vec<Vec<str>> = []
     for i in 0..items.len() {
         let cells: Vec<str> = []
-        for c in 0..5 { cells.push(cell(items[i], c)) }
-        line(row_text(cells.view_of(), widths.view_of()))?
+        for c in 0..5 {
+            let text = cell(items[i], c)
+            let tw = width_of(text)
+            if tw > widths[c] { widths[c] = tw }
+            cells.push(text)
+        }
+        rows.push(cells)
     }
+    wline(mut w, row_text(headers, widths.view_of()))?
+    let rules: Vec<str> = []
+    for wd in widths.clone() { rules.push(dashes(wd)) }
+    wline(mut w, row_text(rules.view_of(), widths.view_of()))?
+    for i in 0..rows.len() { wline(mut w, row_text(rows[i].view_of(), widths.view_of()))? }
 }
 
 /// A JSON object of `name: count` pairs, with names escaped.
@@ -351,10 +376,14 @@ priv fn pairs_json(pairs: [(str, u64)]) -> str {
     out
 }
 
-/// `blocked --url-only`: write each unique blocked domain to `blocked-urls.txt` as it arrives, so the
-/// list is never built in memory. The file replaces any earlier one only when the run completes. On an error
+/// Bytes of unique domains buffered before they are written to `blocked-urls.txt`. Batching turns one
+/// `write(2)` per domain into one per 64 KiB.
+priv const URL_FLUSH_BYTES: u64 = 65536
+
+/// `blocked --url-only`: write each unique blocked domain to `blocked-urls.txt` as it arrives, batched in a
+/// buffer, so the list is never built in memory. The file replaces any earlier one only when the run completes. On an error
 /// the partial file is removed and the earlier file is left alone.
-priv fn write_urls(api: Api, from: i64, to: i64, ids: [str], statuses: [str], search: str, max_records: Option<u64>, page_size: u64) -> u64 needs { http.Client, std.sys.Clock, std.sys.Fs } fails { AppError, std.Malformed, std.sys.IoError } {
+priv fn write_urls(api: Api, from: i64, to: i64, ids: [str], statuses: [str], search: str, max_records: Option<u64>, page_size: u64) -> u64 needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { AppError, std.Malformed, std.sys.IoError } {
     let file = std.sys.AtomicFile.create("blocked-urls.txt", 420)?
     let limit = page_limit(page_size, max_records)
     let cursor: Option<str> = .None
@@ -362,6 +391,7 @@ priv fn write_urls(api: Api, from: i64, to: i64, ids: [str], statuses: [str], se
     let seen_domains = Set.new<str>()
     let unique: u64 = 0
     let total: u64 = 0
+    let pending = std.bytes.Bytes.new()
     try {
         while true {
             let page = fetch_json(api, "/oapi/v1/query_log", query_params(from, to, ids, statuses, search, limit, cursor))?
@@ -376,13 +406,21 @@ priv fn write_urls(api: Api, from: i64, to: i64, ids: [str], statuses: [str], se
                     unique += 1
                     let text: str = "${item.domain}\n"
                     let bytes: [u8] = text
-                    std.sys.AtomicFile.write_all(file, bytes)?
+                    pending.push_bytes(bytes)
+                    if pending.len() >= URL_FLUSH_BYTES {
+                        std.sys.AtomicFile.write_all(file, pending.view_of())?
+                        pending.consume(pending.len())
+                    }
                 }
             }
+            progress("Fetched ${total} entries, ${unique} unique domains so far")
             if reached(max_records, total) { break }
             let next = advance(mut seen_cursors, page_after(.Pages, page))
             if next is .None { break }
             cursor = next
+        }
+        if pending.len() > 0 {
+            std.sys.AtomicFile.write_all(file, pending.view_of())?
         }
     } catch {
         e => {
@@ -394,7 +432,8 @@ priv fn write_urls(api: Api, from: i64, to: i64, ids: [str], statuses: [str], se
     unique
 }
 
-/// `blocked`: stream the query log for the devices, then print a table or JSON.
+/// `blocked`: stream the query log for the devices, then print a table or JSON. All output goes through one
+/// buffered writer. If a request fails, the output written so far is flushed before the error is reported.
 pub fn cmd_blocked(q: BlockedQuery, account: str, now_ms: i64) needs { http.Client, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { AppError, std.Malformed, std.sys.IoError } {
     let api = connect(account)?
     let (from, to) = time_range(q.span, now_ms)?
@@ -417,38 +456,48 @@ pub fn cmd_blocked(q: BlockedQuery, account: str, now_ms: i64) needs { http.Clie
     let limit = page_limit(q.page_size, q.max_records)
     let cursor: Option<str> = .None
     let seen = Set.new<str>()
+    let out = std.io.StdoutWriter.new()
 
     if json {
         let refs: Vec<DeviceRef> = []
         for d in infos.clone() { refs.push(DeviceRef { id: d.id.clone(), name: d.name.clone(), device_type: d.device_type.clone() }) }
-        line("{")?
-        line("  \"devices\": ${std.json.encode<Vec<DeviceRef>>(refs)},")?
-        line("  \"time_from_millis\": ${from},")?
-        line("  \"time_to_millis\": ${to},")?
-        line("  \"statuses\": ${std.json.encode<Vec<str>>(statuses.clone())},")?
-        std.sys.Stdio.write_out("  \"items\": [")?
+        wline(mut out, "{")?
+        wline(mut out, "  \"devices\": ${std.json.encode<Vec<DeviceRef>>(refs)},")?
+        wline(mut out, "  \"time_from_millis\": ${from},")?
+        wline(mut out, "  \"time_to_millis\": ${to},")?
+        wline(mut out, "  \"statuses\": ${std.json.encode<Vec<str>>(statuses.clone())},")?
+        std.io.StdoutWriter.write_str(mut out, "  \"items\": [")?
     }
 
-    while true {
-        let page = fetch_json(api, "/oapi/v1/query_log", query_params(from, to, ids.view_of(), statuses.view_of(), q.search, limit, cursor))?
-        let list = elements(page, "items")
-        if list.len() == 0 { break }
-        let i: u64 = 0
-        while i < list.len() && !reached(q.max_records, totals.total) {
-            let item = query_item_of(list[i].clone())
-            i += 1
-            tally(mut totals, item)
-            if json {
-                let sep = if totals.total == 1 { "\n    " } else { ",\n    " }
-                std.sys.Stdio.write_out("${sep}${std.json.Value.encode(item.raw.clone())}")?
-            } else {
-                items.push(item)
+    try {
+        while true {
+            let page = fetch_json(api, "/oapi/v1/query_log", query_params(from, to, ids.view_of(), statuses.view_of(), q.search, limit, cursor))?
+            let list = elements(page, "items")
+            if list.len() == 0 { break }
+            for raw in move list {
+                if reached(q.max_records, totals.total) { break }
+                let first = totals.total == 0
+                let item = query_item_of(move raw)
+                if json {
+                    let sep = if first { "\n    " } else { ",\n    " }
+                    std.io.StdoutWriter.write_str(mut out, "${sep}${std.json.Value.encode(item.raw)}")?
+                }
+                tally(mut totals, item)
+                if !json { items.push(item) }
             }
+            // Send each page as soon as it is read, so JSON streams and the user sees progress.
+            if json { std.io.StdoutWriter.flush(mut out)? }
+            progress("Fetched ${totals.total} entries so far")
+            if reached(q.max_records, totals.total) { break }
+            let next = advance(mut seen, page_after(.Pages, page))
+            if next is .None { break }
+            cursor = next
         }
-        if reached(q.max_records, totals.total) { break }
-        let next = advance(mut seen, page_after(.Pages, page))
-        if next is .None { break }
-        cursor = next
+    } catch {
+        e => {
+            std.io.StdoutWriter.finish(move out)?
+            fail e
+        },
     }
 
     if json {
@@ -456,9 +505,10 @@ pub fn cmd_blocked(q: BlockedQuery, account: str, now_ms: i64) needs { http.Clie
         let summary = if q.summary {
             ",\n  \"summary\": {\"total\": ${totals.total}, \"by_category\": ${pairs_json(top(totals.categories, totals.categories.len()).view_of())}, \"by_domain\": ${pairs_json(top(totals.domains, totals.domains.len()).view_of())}, \"by_status\": ${pairs_json(top(totals.statuses, totals.statuses.len()).view_of())}}"
         } else { "" }
-        line("$closing,")?
-        line("  \"count\": ${totals.total}$summary")?
-        line("}")?
+        wline(mut out, "$closing,")?
+        wline(mut out, "  \"count\": ${totals.total}$summary")?
+        wline(mut out, "}")?
+        std.io.StdoutWriter.finish(move out)?
         return
     }
 
@@ -467,47 +517,17 @@ pub fn cmd_blocked(q: BlockedQuery, account: str, now_ms: i64) needs { http.Clie
         if i > 0 { names.push(", ") }
         names.push(infos[i].name.clone())
     }
-    line("$names: ${totals.total} blocked queries (${format_millis(from)} to ${format_millis(to)})")?
-    print_table(items.view_of())?
+    wline(mut out, "$names: ${totals.total} blocked queries (${format_millis(from)} to ${format_millis(to)})")?
+    print_table(mut out, items.view_of())?
     if q.summary {
-        line("")?
-        line("By category:")?
-        for pair in top(totals.categories, totals.categories.len()) { line("  ${pad_right(pair.0, 14)} ${pair.1}")? }
-        line("")?
-        line("Top domains:")?
-        for pair in top(totals.domains, 20) { line("  ${pad_left("${pair.1}", 6)}  ${pair.0}")? }
+        wline(mut out, "")?
+        wline(mut out, "By category:")?
+        for pair in top(totals.categories, totals.categories.len()) { wline(mut out, "  ${pad_right(pair.0, 14)} ${pair.1}")? }
+        wline(mut out, "")?
+        wline(mut out, "Top domains:")?
+        for pair in top(totals.domains, 20) { wline(mut out, "  ${pad_left("${pair.1}", 6)}  ${pair.0}")? }
     }
-}
-
-/// `blocklist`: the domains blocked for the devices, one per line, deduplicated.
-pub fn cmd_blocklist(q: BlocklistQuery, account: str, now_ms: i64) needs { http.Client, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { AppError, std.Malformed, std.sys.IoError } {
-    let api = connect(account)?
-    let (from, to) = time_range(q.span, now_ms)?
-    let ids: Vec<str> = []
-    for d in resolve_devices(list_devices(api, "")?, q.targets.view_of())? { ids.push(d.id.clone()) }
-    let seen_domains = Set.new<str>()
-    let seen = Set.new<str>()
-    let cursor: Option<str> = .None
-    while true {
-        let params: Vec<(str, str)> = [("time_from_millis", "${from}"), ("time_to_millis", "${to}"), ("limit", "${q.page_size}")]
-        for i in 0..ids.len() { params.push(("devices", ids[i].clone())) }
-        if cursor is .Some(c) { params.push(("cursor", c.clone())) }
-        let page = fetch_json(api, "/oapi/v1/stats/domains", params)?
-        let stats = elements(page, "stats")
-        if stats.len() == 0 { break }
-        let out: str = ""
-        for raw in stats {
-            let stat = domain_stat_of(raw)
-            if stat.blocked > 0 && seen_domains.insert(stat.domain.clone()) {
-                out.push(stat.domain)
-                out.push("\n")
-            }
-        }
-        std.sys.Stdio.write_out(out)?
-        let next = advance(mut seen, page_after(.Navigation, page))
-        if next is .None { break }
-        cursor = next
-    }
+    std.io.StdoutWriter.finish(move out)?
 }
 
 /// Device identity echoed in `blocked` JSON output.
