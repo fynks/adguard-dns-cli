@@ -246,7 +246,7 @@ pub fn query_page_of(w: WireQueryLogPage) -> QueryLogPage {
 /// A per-domain statistic from the wire.
 pub fn domain_stat_of(w: WireDomainStat) -> DomainStat {
     let value = DomainValue { queries: 0, blocked: 0, companies: 0 }
-    if w.value.clone() is .Some(v) {
+    if w.value is .Some(v) {
         value = DomainValue {
             queries: v.queries ?? 0,
             blocked: v.blocked ?? 0,
