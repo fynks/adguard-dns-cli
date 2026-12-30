@@ -188,7 +188,7 @@ pub fn parse_args(argv: [str]) -> Invocation fails { AppError } {
     let word = words[0].clone()
     let rest: Vec<str> = []
     for k in 1..words.len() { rest.push(words[k].clone()) }
-    let span = Span { days: o.days, since: non_empty(o.since.clone()), until: non_empty(o.until.clone()) }
+    let span = Span { days: o.days, since: non_empty(o.since), until: non_empty(o.until) }
     let max: Option<u64> = if o.max_records < 0 { .None } else { .Some(o.max_records.to_u64()) }
     let command = if word == "login" {
         Command.Login { verify: o.verify }
